@@ -7,6 +7,181 @@ const nurbs_test_linear = Tesserae.NURBS.linear
 const nurbs_test_quadratic = Tesserae.NURBS.quadratic
 const nurbs_test_cubic = Tesserae.NURBS.cubic
 
+function nurbs_sequential_insert(net, knots; direction)
+    N = Tesserae.NURBS
+    axis = net.axes[direction]
+    points = N.homogeneous_points(net)
+    for ξ in knots
+        newaxis = N.insert_knot(axis, ξ)
+        points = N.insert_knot_values(points, axis, ξ, direction)
+        axis = newaxis
+    end
+    N.rational_control_net(Base.setindex(net.axes, axis, direction), points)
+end
+
+@testset "Sequential refinement for sensitive weights" begin
+    N = Tesserae.NURBS
+    axis = N.open_bspline_axis(Float64, 2, 4)
+    points = [Vec(1.0,10.0), Vec(4.0,-7.0), Vec(-6.0,3.0),
+              Vec(6.0,-9.0), Vec(-7.0,-6.0), Vec(-7.0,-5.0)]
+    knots = [1/8,1/4,5/8]
+    target = N.insert_knot(axis, knots)
+    for weights in ([1.0,1.0,-1.0,1.0,2.0,2.0], [0.0,1.0,1.0,1.0,2.0,2.0],
+                    fill(nextfloat(0.0), 6), [Inf,1.0,1.0,1.0,2.0,2.0])
+        net = N.ControlNet((axis,), points, weights)
+        expected = nurbs_sequential_insert(net, knots; direction=1)
+        for actual in (N.insert_knot(net, knots; direction=1), N.refineto(net, target; direction=1))
+            @test isequal(actual.points, expected.points)
+            @test isequal(actual.weights, expected.weights)
+        end
+        uniform = nurbs_sequential_insert(net, [1/8,3/8,5/8,7/8]; direction=1)
+        refined = N.refine(net, 1; direction=1)
+        @test isequal(refined.points, uniform.points)
+        @test isequal(refined.weights, uniform.weights)
+    end
+
+    axis = N.BSplineAxis(1, [-1.0,-1.0,0.0,0.0])
+    net = N.ControlNet((axis,), [Vec(1.0),Vec(2.0)], [-0.7,0.3])
+    inserted = N.insert_knot(net, -0.3; direction=1)
+    @test isfinite(only(inserted.points[2]))
+
+    limit = floatmax(Float64)
+    axis = N.BSplineAxis(1, [-limit,-limit,limit,limit])
+    net = N.ControlNet((axis,), [Vec(1.0),Vec(2.0)])
+    knots = [-limit/2,-limit/4]
+    expected = nurbs_sequential_insert(net, knots; direction=1)
+    @test N.refineto(net, N.insert_knot(axis, knots); direction=1).points == expected.points
+
+    for T in (BigFloat, Rational{Int})
+        axis = N.open_bspline_axis(T, 1, 1)
+        net = N.ControlNet((axis,), [Vec(T(1)),Vec(T(2))], T[1,2])
+        knots = T[1//4,3//4]
+        expected = nurbs_sequential_insert(net, knots; direction=1)
+        actual = N.refineto(net, N.insert_knot(axis, knots); direction=1)
+        @test actual.points == expected.points
+        @test actual.weights == expected.weights
+    end
+end
+
+@testset "Small contributions near endpoints and interior knots" begin
+    N = Tesserae.NURBS
+    for (T,pdim,direction,degree) in ((Float32,1,1,1), (Float64,3,2,3), (BigFloat,1,1,1)), side in (-1,1)
+        δ = eps(T)/16
+        ends = side == 1 ? (zero(T),one(T)) : (-one(T),zero(T))
+        axis = N.BSplineAxis(degree, vcat(fill(ends[1],degree+1), fill(ends[2],degree+1)))
+        net_axes = ntuple(d -> d == direction ? axis : N.open_bspline_axis(T,1,1), pdim)
+        points = map(CartesianIndices(map(N.nbasis, net_axes))) do I
+            fraction = T(I[direction]-1) / T(degree)
+            Vec((side == 1 ? fraction : 1-fraction) / δ)
+        end
+        net = N.ControlNet(net_axes, points)
+        ξ = T(side)*δ
+        knots = sort(T[ξ,side//2])
+        q = Vec(ntuple(d -> d == direction ? ξ : T(1//4), pdim))
+        # The unit value is analytic and independent of either insertion path.
+        for refined in (N.insert_knot(net, ξ; direction), N.insert_knot(net, knots; direction),
+                        N.refineto(net, N.insert_knot(axis, knots); direction), split(net, direction, ξ)...)
+            @test N.evaluate(refined, q) ≈ Vec(one(T))
+        end
+    end
+
+    a = 2.0^-10
+    δ = nextfloat(a) - a
+    axis = N.BSplineAxis(1, [0.0,0.0,a,1.0,1.0])
+    net = N.ControlNet((axis,), [Vec(0.0),Vec(0.0),Vec(inv(δ))])
+    ξ = nextfloat(a)
+    for knots in ([ξ], [ξ,0.5])
+        @test N.evaluate(N.insert_knot(net, knots; direction=1), Vec(ξ)) ≈ Vec(inv(1-a))
+    end
+end
+
+@testset "Knot insertion coefficients retain relative accuracy" begin
+    N = Tesserae.NURBS
+    # Both coefficients fit Rational{Int64}, although right-ξ does not.
+    b, d = Int64(4_000_000_000), Int64(4_000_000_001)
+    z, o = zero(Rational{Int64}), one(Rational{Int64})
+    right, ξ = 1//b, 1//d
+    @test N.insertion_coefficients(z, ξ, right) == (b//d,1//d)
+    net = N.ControlNet((N.BSplineAxis(1,[z,z,right,right]),), [Vec(z),Vec(o)])
+    @test N.insert_knot(net, ξ; direction=1).points == [Vec(z),Vec(b//d),Vec(o)]
+
+    for T in (Float32,Float64), scale in (one(T),floatmin(T),floatmax(T)/4), δ in (eps(T)/16,16eps(T))
+        for (left, ξ, right) in ((zero(T),scale*δ,scale), (-scale,-scale*δ,zero(T)))
+            left < ξ < right || continue
+            α, β = N.insertion_coefficients(left, ξ, right)
+            l, x, r = Rational{BigInt}.((left,ξ,right))
+            @test isapprox(α, T((x-l)/(r-l)); rtol=8eps(T), atol=0)
+            @test isapprox(β, T((r-x)/(r-l)); rtol=8eps(T), atol=0)
+            @test α + β == one(T)
+        end
+    end
+end
+
+@testset "Insertion order and AbstractVector knots" begin
+    N = Tesserae.NURBS
+    axis = N.open_bspline_axis(Float64, 3, 2)
+    points = [Vec(Float64(i),Float64(j)) for i in 1:5, j in 1:5]
+    weights = [1 + (i + 2j)/7 for i in 1:5, j in 1:5]
+    net = N.ControlNet((axis, axis), points, weights)
+    for knots in (Float64[], [0.2,0.2,0.5,0.7], [0.7,0.2,0.5,0.2])
+        expected = nurbs_sequential_insert(net, knots; direction=2)
+        shifted = view(vcat(0.0, knots), Base.IdentityUnitRange(2:length(knots)+1))
+        inserted = N.insert_knot(net, shifted; direction=2)
+        @test inserted.axes == expected.axes
+        @test inserted.points ≈ expected.points
+        @test inserted.weights ≈ expected.weights
+        if !issorted(knots)
+            @test inserted.points == expected.points
+            @test inserted.weights == expected.weights
+        end
+        @test N.evaluate(inserted, Vec(0.31,0.72)) ≈ N.evaluate(net, Vec(0.31,0.72))
+    end
+    @test_throws ArgumentError N.insert_knot(net, [0.2,0.0]; direction=2)
+    @test_throws ArgumentError N.insert_knot(net, fill(0.2,4); direction=2)
+end
+
+@testset "Refined rational geometry agrees with exact arithmetic" begin
+    N = Tesserae.NURBS
+    R = Rational{BigInt}
+    for T in (Float32,Float64), p in (1,3), δ in (16eps(T),T(1//10000)), side in (-1,1), signed in (false,true)
+        ends = side == 1 ? (zero(T),one(T)) : (-one(T),zero(T))
+        axis = N.BSplineAxis(p,vcat(fill(ends[1],p+1),fill(ends[2],p+1)))
+        points = [Vec(T(i)/δ,one(T)+T(i)) for i in 0:p]
+        side == -1 && reverse!(points)
+        weights = T[1+i//3 for i in 0:p]
+        signed && (weights[side == 1 ? 1 : end] = -T(p)*δ/2)
+        net = N.ControlNet((axis,),points,weights)
+        exact = N.ControlNet((N.BSplineAxis(p,R.(axis.knot_vector)),),Vec{2,R}.(points),R.(weights))
+        ξ = T(side)*δ
+        expected = Vec{2,T}(N.evaluate(exact,Vec(R(ξ))))
+        knots = sort(T[ξ,side//2])
+        for refined in (N.insert_knot(net, ξ; direction=1), N.insert_knot(net, knots; direction=1),
+                        N.refineto(net, N.insert_knot(axis, knots); direction=1))
+            @test isapprox(N.evaluate(refined,Vec(ξ)), expected; rtol=32eps(T), atol=0)
+        end
+    end
+end
+
+@testset "Cached refinement of asymmetric tensor-product control nets" begin
+    N = Tesserae.NURBS
+    for T in (Float32,Float64), direction in (1,3)
+        axes = map(n -> N.open_bspline_axis(T,3,n), (8,10,12))
+        points = [Vec(sin(T(I[1]+2I[2]+3I[3])), T(I[1]*I[2]+2I[3])/17)
+                  for I in CartesianIndices(map(N.nbasis,axes))]
+        weights = [one(T)+T(I[1]+3I[2]+5I[3])/31 for I in CartesianIndices(points)]
+        net = N.ControlNet(axes, points, weights)
+        knots = T[0.13,0.13,0.61,0.87]
+        axis = axes[direction]
+        target = N.insert_knot(axis, knots)
+        hp = N.homogeneous_points(net)
+        @test N.refine_values(hp,axis,target,knots,direction) == N.refine_values(hp,axis,target,knots,direction,nothing)
+        expected = nurbs_sequential_insert(net, knots; direction)
+        actual = N.refineto(net, target; direction)
+        @test actual.points ≈ expected.points
+        @test actual.weights ≈ expected.weights
+    end
+end
+
 @testset "NURBS" begin
     # Shared fixtures: one rational quadratic curve and one tensor-product
     # surface used to check geometry-preserving operations.

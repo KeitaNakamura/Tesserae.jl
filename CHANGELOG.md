@@ -49,6 +49,9 @@ All notable changes to Tesserae.jl will be documented in this file.
 - CPU no-op transfers of sparse grids retain their shared particle-tracking
   cache, so alternating updates through the original and transferred objects
   cannot leave stale block numbering.
+- NURBS knot insertion and refinement retain small contributions near knots
+  and use sequential insertion for cancellation-prone weights and generic
+  scalar types, avoiding spurious infinite control points.
 - GPU atomic writes now handle one-component tensors without losing the
   component axis in their flattened storage.
 - FEM and IGA basis weights now reject derivative orders above `Order(1)`
