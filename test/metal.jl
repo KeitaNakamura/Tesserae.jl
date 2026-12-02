@@ -47,3 +47,26 @@ end
     end
     @test isempty(particles.v)
 end
+
+@testset "Metal basis update on an indexed particle view" begin
+    mesh = CartesianMesh(Float32, 1f0, (0f0, 4f0))
+    Row = @NamedTuple{x::Vec{1,Float32}, m::Float32}
+    particles = generate_particles(Row, mesh; alg=GridSampling())[1:4]
+    particles.x .= Vec.((0.75f0, 1.25f0, 2.25f0, 2.75f0))
+    basis = KernelCorrection(BSpline(Quadratic()))
+    reference = generate_basis_weights(Float32, basis, mesh, length(particles))
+    weights = gpu(reference)
+    gm, gp = gpu(mesh), gpu(particles)
+    indices = [3, 1]
+    device_indices = gpu(indices)
+    mask = trues(size(mesh))
+    mask[begin] = false
+
+    update!(reference, particles, mesh)
+    update!(weights, gp, gm)
+    update!(view(reference, indices), view(particles, indices), mesh, mask)
+    update!(view(weights, device_indices), view(gp, device_indices), gm, gpu(mask))
+
+    @test cpu(weights.w) ≈ reference.w rtol=1f-5
+    @test cpu(weights.∇w) ≈ reference.∇w rtol=1f-5
+end
