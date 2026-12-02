@@ -188,6 +188,14 @@
         @test actual.f ≈ expected.f
         @test actual.vⁿ ≈ expected.vⁿ
         @test actual.v ≈ expected.v
+
+        # Generated column and node bindings must not shadow caller variables.
+        var"view(weights.w, p)" = 2
+        var"weights.w[ip]" = 3
+        @P2G actual=>i particles=>p weights=>ip begin
+            m[i] = @∑ w[ip] * m[p] * var"view(weights.w, p)" * var"weights.w[ip]"
+        end
+        @test actual.m ≈ 6 .* expected.m
     end
 
     @testset "transfer with views" begin

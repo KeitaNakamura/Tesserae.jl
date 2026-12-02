@@ -96,16 +96,8 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     end
     body = Expr(:block)
     binding = SupportWindowBinding()
-    # Both halves reuse the same per-particle weight columns.
-    colsbinding = WeightColumnsBinding(union(
-        collect_transfer_refs(stages.g2p_sum, ip),
-        collect_transfer_refs(stages.p2g_sum, ip)))
-
-    g2p_has_weight_refs = !isempty(collect_transfer_refs(stages.g2p_sum, ip))
-    p2g_has_weight_refs = !isempty(collect_transfer_refs(stages.p2g_sum, ip))
     if !isempty(stages.g2p_sum) || !isempty(stages.g2p_nosum)
-        preload_cols = !isempty(stages.g2p_sum) && !g2p_has_weight_refs && p2g_has_weight_refs
-        expr = G2P_sum_expr((grid,i), (particles,p), (weights,ip), stages.g2p_sum, stages.g2p_nosum, binding, colsbinding; preload_cols)
+        expr = G2P_sum_expr((grid,i), (particles,p), (weights,ip), stages.g2p_sum, stages.g2p_nosum, binding)
         body = quote
             $body
             $expr
@@ -114,13 +106,8 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
 
     zeroed = Expr(:tuple)
     if !isempty(stages.p2g_sum)
-        # `G2P_sum_expr` binds the window only when it has `@∑` equations, and
-        # then always holds the columns binding -- preloaded when its own
-        # equations reference no weight property -- so this half loads only when
-        # the G2P `@∑` half is absent.
         p2g_binding = isempty(stages.g2p_sum) ? binding : SupportWindowBinding(binding; load=false)
-        p2g_cols = isempty(stages.g2p_sum) ? colsbinding : WeightColumnsBinding(colsbinding; load=false)
-        zeroed, expr = P2G_sum_expr((grid,i), (particles,p), (weights,ip), stages.p2g_sum, p2g_binding, p2g_cols)
+        zeroed, expr = P2G_sum_expr((grid,i), (particles,p), (weights,ip), stages.p2g_sum, p2g_binding)
         body = quote
             $body
             $expr

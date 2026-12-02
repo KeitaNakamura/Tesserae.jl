@@ -128,10 +128,8 @@ end
 
 # The two `@P2G` lowerings must resolve the same equations identically and differ
 # only in what they do with the resolved RHS, so they share the resolution here.
-function p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations::Vector,
-                       cols::Union{WeightColumnsBinding,Nothing})
-    cols = something(cols, WeightColumnsBinding(collect_transfer_refs(sum_equations, ip)))
-    scope = TransferScope([grid=>i, particles=>p, TrailingIndexed(weights, p, cols)=>ip]; cache=true)
+function p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations::Vector)
+    scope = TransferScope([grid=>i, particles=>p, TrailingIndexed(weights, p)=>ip]; cache=true)
     equations = resolve_sum_equations(sum_equations, scope, "@P2G", i)
     particle_replacements = cached_replacements(scope, p)
     inner_replacements = cached_replacements(scope, i, ip)
@@ -140,13 +138,12 @@ function p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations::Vec
 end
 
 function P2G_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vector,
-                      binding::SupportWindowBinding=SupportWindowBinding(),
-                      cols::Union{WeightColumnsBinding,Nothing}=nothing)
+                      binding::SupportWindowBinding=SupportWindowBinding())
     @gensym gridwriteindex
     (; window) = binding
 
     (; equations, particle_replacements, inner_replacements, inner_symbols) =
-        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, cols)
+        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations)
 
     fillzero_targets = Any[]
     hoist_exprs = Any[]
@@ -182,7 +179,7 @@ function P2G_tile_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations:
     (; window) = binding
 
     (; scope, equations, particle_replacements, inner_replacements, inner_symbols) =
-        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, nothing)
+        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations)
 
     fieldnames = Symbol[]
     hoist_exprs = Any[]

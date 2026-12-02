@@ -107,10 +107,6 @@ end
 
 Base.show(io::IO, wls::WLS) = print(io, WLS, "(", wls.kernel, ", ", wls.poly, ")")
 
-# Matches the pairings `update_basis_values!` above shortcuts.
-@inline has_closed_form_moments(::Any, ::Any) = false
-@inline has_closed_form_moments(::Union{BSpline{Quadratic}, BSpline{Cubic}}, ::Polynomial{Linear}) = true
-
 # For `MultiLinear` the fit decomposes into `dim` independent 1-D fits, cheaper
 # than one pass over the whole support with a `(dim+1)²` inverse. What makes the
 # decomposition exact is the absence of a filter, whose type selects between this
