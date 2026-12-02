@@ -1032,6 +1032,49 @@
         @test sum(grid.m) ≈ sum(particles.m)
     end
 
+    @testset "@G2P2G validates weight properties before updating" begin
+        grid, particles, weights = transfer_fixture()
+        mesh = grid.x
+        values_only = generate_basis_weights(BSpline(Linear()), mesh, length(particles); derivative=Order(0))
+        update!(values_only, particles, mesh)
+        mixed = BasisWeight[weights[p] for p in eachindex(particles)]
+        mixed[end] = values_only[end]
+        fill!(grid.m, 7)
+        fill!(grid.v, Vec(1.0, 2.0))
+        x_before, v_before = copy(particles.x), copy(particles.v)
+        for invalid in (values_only, collect(values_only), mixed)
+            @test_throws "weights do not store `∇w`" @G2P2G grid=>i particles=>p invalid=>ip begin
+                v[p] = @∑ w[ip] * v[i]
+                x[p] += Vec(0.1, 0.2)
+                m[i] = @∑ ∇w[ip][1] * m[p]
+            end
+            @test_throws "weights do not store `∇w`" @G2P2G grid=>i particles=>p invalid=>ip begin
+                v[p] = @∑ ∇w[ip][1] * v[i]
+                m[i] = @∑ w[ip] * m[p]
+            end
+            @test particles.x == x_before
+            @test particles.v == v_before
+            @test all(==(7), grid.m)
+        end
+
+        # The last weight lacks a gradient but the partition skips that particle.
+        outside = Vec(-1.0, -1.0)
+        particles.x[end] = outside
+        partition = Partition(mesh)
+        update!(partition, particles.x)
+        partition_calls = Ref(0)
+        function active_partition()
+            partition_calls[] += 1
+            partition
+        end
+        @G2P2G grid=>i particles=>p mixed=>ip active_partition() begin
+            x[p] += Vec(0.1, 0.2)
+            m[i] = @∑ ∇w[ip][1] * m[p]
+        end
+        @test particles.x[end] == outside
+        @test partition_calls[] == 1
+    end
+
     # Every particle assigned to a block must have its entire support window
     # inside that block's tile: the kernel writes those slots unchecked, so a
     # basis violating this would corrupt shared memory.
