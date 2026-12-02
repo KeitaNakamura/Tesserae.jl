@@ -170,8 +170,7 @@ end
 end
 
 @inline function value(::BSpline{Constant}, ξ::Real)
-    ξ = abs(ξ)
-    ξ < 0.5 ? one(ξ) : zero(ξ)
+    -0.5 ≤ ξ < 0.5 ? one(ξ) : zero(ξ)
 end
 @inline function value(::BSpline{Linear}, ξ::Real)
     ξ = abs(ξ)
