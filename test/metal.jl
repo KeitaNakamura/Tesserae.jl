@@ -1,3 +1,5 @@
+# Run these Metal tests locally. GitHub CI does not include this file.
+
 using Tesserae
 using Metal
 using SparseArrays
