@@ -31,9 +31,7 @@ end
 
 # Weight references resolve through per-particle columns rather than a
 # per-particle `BasisWeight`, whose live SubArray state spilled GPU registers.
-# `@G2P2G` shares one binding across both halves: the P2G half runs after the G2P
-# half may have written `x[p]`, so rebinding would evaluate the basis at the new
-# position against the window taken at the old one.
+# Fused transfers and matrix assembly share these column views where possible.
 struct WeightColumnsBinding
     names::Any
     cols::Symbol
@@ -45,17 +43,14 @@ WeightColumnsBinding(binding::WeightColumnsBinding; load::Bool) = WeightColumnsB
 struct TrailingIndexed
     parent::Any
     trailing::Any   # particle index
-    particles::Any
-    grid::Any
-    window::Any     # support index -> node
     names::Any      # referenced weight properties
     cols::Any       # bound once per particle
     vals::Any       # bound once per support node
     loadcols::Bool
 end
-TrailingIndexed(parent, trailing) = TrailingIndexed(parent, trailing, nothing, nothing, nothing, nothing, nothing, nothing, false)
-function TrailingIndexed(parent, trailing, particles, grid, window, binding::WeightColumnsBinding)
-    TrailingIndexed(parent, trailing, particles, grid, window, binding.names, binding.cols, gensym(:wvals), binding.load)
+TrailingIndexed(parent, trailing) = TrailingIndexed(parent, trailing, nothing, nothing, nothing, false)
+function TrailingIndexed(parent, trailing, binding::WeightColumnsBinding)
+    TrailingIndexed(parent, trailing, binding.names, binding.cols, gensym(:wvals), binding.load)
 end
 
 struct TransferScope
@@ -113,9 +108,9 @@ end
 SupportWindowBinding() = SupportWindowBinding(gensym(:window), true)
 SupportWindowBinding(binding::SupportWindowBinding; load::Bool) = SupportWindowBinding(binding.window, load)
 
-function support_window_exprs(binding::SupportWindowBinding, weights, particles, p, grid)
+function support_window_exprs(binding::SupportWindowBinding, weights, p)
     binding.load || return ()
-    (:($(binding.window) = Tesserae.transfer_support_window($weights, $particles, $p, Tesserae.get_mesh($grid))),)
+    (:($(binding.window) = Tesserae.transfer_support_window($weights, $p)),)
 end
 
 # ---- macro front end ----
@@ -280,11 +275,11 @@ function resolve_refs(expr, scope::TransferScope)
                     return :($(parent.parent).$x[$i, $(parent.trailing)])
                 end
                 # `push_unique!` emits each binding once, so the referenced
-                # properties share a single basis evaluation.
+                # properties are loaded together at each node.
                 parent.loadcols && push_unique!(scope.replacements[parent.trailing],
                              weight_columns_binding_expr(parent))
                 push_unique!(scope.replacements[i],
-                             :($(parent.vals) = Tesserae.weight_node_values($(parent.parent), $(parent.cols), Val($(parent.names)), $i)))
+                             :($(parent.vals) = Tesserae.weight_node_values($(parent.cols), $i)))
                 return :($(parent.vals).$x)
             else
                 resolved = :($parent.$x[$i])
@@ -299,7 +294,7 @@ function resolve_refs(expr, scope::TransferScope)
 end
 
 weight_columns_binding_expr(ti::TrailingIndexed) =
-    :($(ti.cols) = Tesserae.weight_columns($(ti.parent), Val($(ti.names)), $(ti.particles), $(ti.trailing), Tesserae.get_mesh($(ti.grid)), $(ti.window)))
+    :($(ti.cols) = Tesserae.weight_columns($(ti.parent), Val($(ti.names)), $(ti.trailing)))
 
 function remove_indexing(expr)
     MacroTools.postwalk(expr) do ex

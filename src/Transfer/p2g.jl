@@ -99,10 +99,8 @@ function P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), pa
                                  ($(tile_args...), $grid, $particles, $weights, $p) -> $tile_body,
                                  $names_val))
         end
-        # Bound before the `do w` block: `w` is that block's parameter and would
-        # shadow a user variable of the same name that a non-`@∑` equation reads.
         args = [bodies, :(Tesserae.get_device($grid)), :(Val($schedule)),
-                narrowed_grid_expr(grid, sum_equations, i), particles, :w, partition, zeroed]
+                narrowed_grid_expr(grid, sum_equations, i), particles, weights, partition, zeroed]
         bind = nothing
         if !isempty(nosum_equations)
             @gensym nodebody nodegrid
@@ -113,9 +111,7 @@ function P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), pa
         code = quote
             $code
             $bind
-            Tesserae.select_weights($weights) do w
-                $call
-            end
+            $call
         end
     elseif !isempty(nosum_equations)
         @gensym nodebody nodegrid
@@ -132,10 +128,10 @@ end
 
 # The two `@P2G` lowerings must resolve the same equations identically and differ
 # only in what they do with the resolved RHS, so they share the resolution here.
-function p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations::Vector, window,
+function p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations::Vector,
                        cols::Union{WeightColumnsBinding,Nothing})
     cols = something(cols, WeightColumnsBinding(collect_transfer_refs(sum_equations, ip)))
-    scope = TransferScope([grid=>i, particles=>p, TrailingIndexed(weights, p, particles, grid, window, cols)=>ip]; cache=true)
+    scope = TransferScope([grid=>i, particles=>p, TrailingIndexed(weights, p, cols)=>ip]; cache=true)
     equations = resolve_sum_equations(sum_equations, scope, "@P2G", i)
     particle_replacements = cached_replacements(scope, p)
     inner_replacements = cached_replacements(scope, i, ip)
@@ -150,7 +146,7 @@ function P2G_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vect
     (; window) = binding
 
     (; equations, particle_replacements, inner_replacements, inner_symbols) =
-        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, window, cols)
+        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, cols)
 
     fillzero_targets = Any[]
     hoist_exprs = Any[]
@@ -164,7 +160,7 @@ function P2G_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vect
     end
 
     body = quote
-        $(support_window_exprs(binding, weights, particles, p, grid)...)
+        $(support_window_exprs(binding, weights, p)...)
         $(particle_replacements...)
         $(hoist_exprs...)
         for $ip in eachindex($window)
@@ -186,7 +182,7 @@ function P2G_tile_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations:
     (; window) = binding
 
     (; scope, equations, particle_replacements, inner_replacements, inner_symbols) =
-        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, window, nothing)
+        p2g_sum_scope((grid,i), (particles,p), (weights,ip), sum_equations, nothing)
 
     fieldnames = Symbol[]
     hoist_exprs = Any[]
@@ -208,7 +204,7 @@ function P2G_tile_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations:
     names_val = :(Val($(Expr(:tuple, map(QuoteNode, fieldnames)...))))
     body = quote
         $offsets = Tesserae.tile_offsets($grid, $names_val)
-        $(support_window_exprs(binding, weights, particles, p, grid)...)
+        $(support_window_exprs(binding, weights, p)...)
         $(particle_replacements...)
         $(hoist_exprs...)
         for $ip in eachindex($window)

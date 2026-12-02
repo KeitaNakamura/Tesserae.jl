@@ -67,9 +67,7 @@ All notable changes to Tesserae.jl will be documented in this file.
   their own.
 - `@G2P2G` emitted a read of an unbound variable when the grid-to-particle `@∑`
   half referenced no weight property while the particle-to-grid half did. In
-  that shape the weight columns now bind before the particle equations, so
-  deferred basis weights evaluate at the position the support window was taken
-  at even when an equation moves `x[p]` mid-transfer.
+  that shape the weight columns now bind before the particle equations.
 - `copy` on a `CartesianMesh` (and hence on a generated grid) threw
   `UndefVarError`.
 - `@P2G_Matrix` assembling the FEM cell path into a dense matrix failed on
@@ -107,6 +105,11 @@ All notable changes to Tesserae.jl will be documented in this file.
   `HarmonicMean`; none of them was functional. `stencil!` now requires the
   `SVector` coefficients that `stencil_coeffs` produces, matching what the
   implementation always required.
+
+### Removed
+
+- Removed the `deferred` keyword from `generate_basis_weights` and `update!`.
+  Transfers read the basis weights computed by `update!`.
 
 ## v0.7.5
 

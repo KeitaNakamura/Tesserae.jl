@@ -4,34 +4,13 @@
 
 # `BasisWeightArray` is itself an `AbstractArray{<: BasisWeight}`, so its methods
 # must be the more specific ones.
-@inline function transfer_support_window(weights::BasisWeightArray, particles, p, mesh)
-    @_propagate_inbounds_meta
-    _transfer_support_window(Val(storageless(weights)), weights, particles, p, mesh)
-end
-@inline function transfer_support_window(weights::AbstractArray{<: BasisWeight}, particles, p, mesh)
-    @_propagate_inbounds_meta
-    supportnodes(weights[p])
-end
-@inline function _transfer_support_window(::Val{false}, weights, particles, p, mesh)
+@inline function transfer_support_window(weights::BasisWeightArray, p)
     @_propagate_inbounds_meta
     supportnodes_storage(weights)[p]
 end
-# Deferred weights store nothing, not even which nodes they cover, so the window
-# is derived from the position the same way `update!` would have.
-@inline function _transfer_support_window(::Val{true}, weights, particles, p, mesh)
+@inline function transfer_support_window(weights::AbstractArray{<: BasisWeight}, p)
     @_propagate_inbounds_meta
-    supportnodes(basis(weights), LazyRow(particles, p), mesh)
-end
-
-# The per-step choice of `update!(...; deferred=true)` is applied once per
-# transfer, on the host, before the launch: both arms are fully specialized, and
-# for weights that cannot defer the second never exists.
-@inline function select_weights(f::F, weights::W) where {F, W}
-    if can_defer(W)
-        isdeferred(weights) ? f(as_deferred(weights)) : f(weights)
-    else
-        f(weights)
-    end
+    supportnodes(weights[p])
 end
 
 # `p` may be a linear index into a multi-dimensional particle space (FEM weights
@@ -49,83 +28,22 @@ end
 @inline particle_cartesian(storage, p::Integer) = (@_propagate_inbounds_meta; CartesianIndices(storage)[p])
 @inline particle_cartesian(storage, p::CartesianIndex) = p
 
-# Deferred properties share one jet, evaluated to the highest order the equations
-# reference rather than the order the weights were declared with, which keeps a
-# transfer using only `w[ip]` cheap on `Order(2)` weights.
-struct DeferredWeights{K, B, P, M, W, S, F}
-    basis::B
-    pt::P      # particle row: a basis may need more than the position
-    mesh::M
-    window::W
-    state::S   # computed once per particle
-    filter::F  # boundary filter, `nothing` for none
-end
-# The row is taken by value, not as a `LazyRow`: in a `@G2P2G` the support loop
-# runs after the G2P half may have written `x[p]`, and a live row would then be
-# read at the new position against the window taken at the old one.
-DeferredWeights{K}(basis::B, pt::P, mesh::M, window::W, filter::F) where {K, B, P, M, W, F} =
-    _deferred_weights(Order(K), basis, pt, mesh, window, filter)
-@inline function _deferred_weights(::Order{K}, basis::B, pt::P, mesh::M, window::W, filter::F) where {K, B, P, M, W, F}
-    @_propagate_inbounds_meta
-    state = deferred_particle_state(Order(K), basis, pt, mesh, window, filter)
-    DeferredWeights{K, B, P, M, W, typeof(state), F}(basis, pt, mesh, window, state, filter)
-end
-
-@inline deferred_particle_row(particles::StructArray, p) = (@_propagate_inbounds_meta; particles[p])
-@inline deferred_particle_row(particles, p) = (@_propagate_inbounds_meta; LazyRow(particles, p))
-
-@inline function deferred_jet(d::DeferredWeights{K}, ip) where {K}
-    @_propagate_inbounds_meta
-    deferred_node_jet(Order(K), d.basis, d.state, d.pt, d.mesh, d.window, d.filter, ip)
-end
-
-# Derivative order of a deferred property, `nothing` when it is stored, `missing`
-# when absent. A plain function on types: a generated function may not call another.
-function deferred_order(W::Type, name::Symbol)
-    W <: BasisWeightArray || return nothing
-    Vals = fieldtype(W, :vals)
-    njets = _order_value(fieldtype(W, :order)) + 1
-    pos = findfirst(==(name), fieldnames(Vals))
-    pos === nothing && return missing
-    pos <= njets && fieldtype(Vals, pos) <: DeferredBasisValues ? pos - 1 : nothing
-end
-
-function split_weight_properties(W::Type, names)
-    stored = Symbol[]; deferred = Symbol[]; orders = Int[]
-    for n in names
-        k = deferred_order(W, n)
-        k === missing && return nothing
-        k === nothing ? push!(stored, n) : (push!(deferred, n); push!(orders, k))
+@generated function weight_columns(weights, ::Val{names}, p) where {names}
+    if weights <: BasisWeightArray && !all(n -> hasfield(fieldtype(weights, :vals), n), names)
+        return :(error("no such weight property among ", $(QuoteNode(names))))
     end
-    Tuple(stored), Tuple(deferred), orders
-end
-
-@generated function weight_columns(weights, ::Val{names}, particles, p, mesh, window) where {names}
-    plan = split_weight_properties(weights, names)
-    plan === nothing && return :(error("no such weight property among ", $(QuoteNode(names))))
-    stored, _, orders = plan
-    views = [:(weight_prop_view(weights, Val($(QuoteNode(n))), p)) for n in stored]
-    deferred = isempty(orders) ? :nothing :
-        :(DeferredWeights{$(maximum(orders))}(basis(weights), deferred_particle_row(particles, p), mesh, window, deferred_filter(weights)))
+    views = [:(weight_prop_view(weights, Val($(QuoteNode(n))), p)) for n in names]
     quote
         @_propagate_inbounds_meta
-        (stored = NamedTuple{$stored}(($(views...),)), deferred = $deferred)
+        NamedTuple{$names}(($(views...),))
     end
 end
 
-@generated function weight_node_values(weights, cols, ::Val{names}, ip) where {names}
-    plan = split_weight_properties(weights, names)
-    plan === nothing && return :(error("no such weight property among ", $(QuoteNode(names))))
-    _, _, orders = plan
-    exprs = map(names) do n
-        k = deferred_order(weights, n)
-        k === nothing ? :(cols.stored.$n[ip]) : :(jet[$(k + 1)])
-    end
-    jetexpr = isempty(orders) ? :() : :(jet = deferred_jet(cols.deferred, ip))
+@generated function weight_node_values(cols::NamedTuple{names}, ip) where {names}
+    values = [:(cols.$name[ip]) for name in names]
     quote
         @_propagate_inbounds_meta
-        $jetexpr
-        NamedTuple{$names}(($(exprs...),))
+        NamedTuple{$names}(($(values...),))
     end
 end
 

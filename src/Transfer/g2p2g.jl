@@ -96,9 +96,7 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     end
     body = Expr(:block)
     binding = SupportWindowBinding()
-    # Both halves resolve against one set of per-particle weight columns. The P2G
-    # half must not rebind them: it runs after the G2P half's non-`@∑` equations,
-    # which is where an explicit step writes `x[p]`.
+    # Both halves reuse the same per-particle weight columns.
     colsbinding = WeightColumnsBinding(union(
         collect_transfer_refs(stages.g2p_sum, ip),
         collect_transfer_refs(stages.p2g_sum, ip)))
@@ -134,7 +132,7 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     end
     particle_equations = vcat(collect(stages.g2p_sum), collect(stages.g2p_nosum), collect(stages.p2g_sum))
     args = [:(($grid, $particles, $weights, $p) -> $body), :(Tesserae.get_device($grid)), :(Val($schedule)),
-            narrowed_grid_expr(grid, particle_equations, i), particles, :w, partition, zeroed]
+            narrowed_grid_expr(grid, particle_equations, i), particles, weights, partition, zeroed]
     bind = nothing
     if !isempty(stages.p2g_nosum)
         @gensym nodebody nodegrid
@@ -145,9 +143,7 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     code = quote
         $code
         $bind
-        Tesserae.select_weights($weights) do w
-            $call
-        end
+        $call
     end
 
     code = interpolate_transfer_values(code, program)

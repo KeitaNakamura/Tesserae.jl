@@ -316,146 +316,33 @@ end
 
 # ---- BasisWeightArray ----
 
-# A deferred `BasisWeightArray` keeps the shape and naming of a stored one --
-# property order still gives the derivative order, element types still infer --
-# while owning no memory. Reading one is a bug: the transfer lowering resolves
-# deferred properties by evaluating the basis instead.
-struct DeferredBasisValues{T, N} <: AbstractArray{T, N}
-    dims::Dims{N}
-end
-DeferredBasisValues{T}(dims::Dims{N}) where {T, N} = DeferredBasisValues{T, N}(dims)
-Base.size(A::DeferredBasisValues) = A.dims
-Base.IndexStyle(::Type{<: DeferredBasisValues}) = IndexLinear()
-Base.getindex(::DeferredBasisValues, ::Integer) =
-    error("this basis value is not stored: the weights were built with `deferred=true`, so it is evaluated inside the transfer instead")
-Base.similar(A::DeferredBasisValues{T}, ::Type{S}, dims::Dims) where {T, S} = DeferredBasisValues{S}(dims)
-
-isdeferred(::DeferredBasisValues) = true
-isdeferred(::AbstractArray) = false
-
-# Owning no memory, a placeholder reports no backend and lets the surrounding
-# arrays decide where the weights live.
-KernelAbstractions.get_backend(::DeferredBasisValues) = nothing
-Adapt.adapt_structure(to, A::DeferredBasisValues) = A
-
 """
     BasisWeightArray
 
 Structure-of-arrays storage for multiple [`BasisWeight`](@ref)s.
 Use [`generate_basis_weights`](@ref) to construct a `BasisWeightArray`.
 """
-struct BasisWeightArray{B, Vals <: NamedTuple, Indices, ElType <: BasisWeight{B}, N, O <: Order, F} <: AbstractArray{ElType, N}
+struct BasisWeightArray{B, Vals <: NamedTuple, Indices, ElType <: BasisWeight{B}, N, O <: Order} <: AbstractArray{ElType, N}
     basis::B
     vals::Vals
     indices::Indices
     order::O
-    # A transfer resolves stored-versus-evaluated from the type it is handed, so
-    # `select_weights` reads what `update!` recorded here to pick that type.
-    deferring::F
 end
 
-function BasisWeightArray(basis::B, vals::Vals, indices::Indices, order::O, deferring::F=deferring_flag(basis)) where {B, Vals <: NamedTuple, N, Indices <: AbstractArray{<: Any, N}, O <: Order, F}
+function BasisWeightArray(basis::B, vals::Vals, indices::Indices, order::O) where {B, Vals <: NamedTuple, N, Indices <: AbstractArray{<: Any, N}, O <: Order}
     ElType = Base._return_type(_getindex, Tuple{B, Vals, Indices, O, Vararg{Int, N}})
-    BasisWeightArray{B, Vals, Indices, ElType, N, O, F}(basis, vals, indices, order, deferring)
+    BasisWeightArray{B, Vals, Indices, ElType, N, O}(basis, vals, indices, order)
 end
 
-# ---- deferral ----
-
-# A type-level answer, so the branch in `select_weights` folds away entirely for
-# weights that cannot defer.
-can_defer(::Type{<: BasisWeightArray{B}}) where {B} = can_defer_basis(B)
-can_defer(::Type) = false
-
-deferring_flag(basis) = can_defer_basis(typeof(basis)) ? DeferralState() : nothing
-
-# Which of the two reasons applies: the basis cannot be evaluated in a transfer,
-# or the container has nowhere to record the choice.
-@noinline _refuse_deferral(weights::BasisWeightArray) = check_deferred_basis(basis(weights))
-@noinline _refuse_deferral(::AbstractArray{<: BasisWeight}) =
-    error("update!: `deferred=true` needs a `BasisWeightArray`; a plain array of `BasisWeight`s has nowhere to record the choice, so a transfer would go on reading stored values.")
-
-# The filter is what a basis correcting near boundaries needs and a transfer has
-# no other way to learn. It stays untyped here and is read only on the host, in
-# `select_weights`, which gives it a concrete type before anything reaches a kernel.
-mutable struct DeferralState
-    on::Bool
-    filter::Any
-end
-DeferralState() = DeferralState(false, nothing)
-
-# `update!` accepts any array of `BasisWeight`s; only `BasisWeightArray` has a
-# slot, and the rest must reach the deferrability error rather than a FieldError.
-@inline deferring_state(weights::BasisWeightArray) = getfield(weights, :deferring)
-@inline deferring_state(::AbstractArray{<: BasisWeight}) = nothing
-
-@inline _deferring(s::DeferralState) = s.on
-@inline _deferring(::Nothing) = false
-@inline _set_deferring!(s::DeferralState, on::Bool) = (s.on = on)
-@inline _set_deferring!(::Nothing, ::Bool) = false
-@inline _deferred_filter(s::DeferralState) = s.filter
-@inline _deferred_filter(::Nothing) = nothing
-@inline _deferred_filter(filter) = filter
-# `Trues` means "every node", which the deferred path spells as `nothing` so a
-# basis that ignores the filter carries nothing at all.
-@inline _record_filter!(s::DeferralState, filter) = (s.filter = filter isa Trues ? nothing : filter)
-@inline _record_filter!(::Nothing, filter) = nothing
-
-# Never allocated, as opposed to allocated but currently bypassed. Only `update!`
-# needs to tell those apart: it refills the second and has nothing to do for the first.
-@inline storageless(weights::BasisWeightArray) = any(isdeferred, values(getfield(weights, :vals)))
-@inline storageless(::AbstractArray{<: BasisWeight}) = false
-
-# Weights carrying no flag have nothing to switch: they always defer or never can,
-# and `update!` rejects `deferred=true` on the latter before it gets here.
-set_deferring!(weights::BasisWeightArray, on::Bool) = (_set_deferring!(deferring_state(weights), on); weights)
-set_deferring!(weights::AbstractArray{<: BasisWeight}, ::Bool) = weights
-
-# `deferred` travels as a `Val` so the value arrays keep concrete types: a plain
-# `Bool` widens the storage type to a union and degrades every downstream inference.
-function _generate_basis_weights(::Type{Prop}, basis, mesh::AbstractMesh{dim}, dims::Dims; derivative::Order=Order(1), deferred=Val(false)) where {Prop <: NamedTuple, dim}
-    _generate_basis_weights(Prop, basis, mesh, dims, derivative, asdeferredval(deferred))
-end
-function _generate_basis_weights(::Type{Prop}, basis, mesh::AbstractMesh{dim}, dims::Dims, derivative::Order, deferred::Val{L}) where {Prop <: NamedTuple, dim, L}
-    L && check_deferred_basis(basis)
+function _generate_basis_weights(::Type{Prop}, basis, mesh::AbstractMesh{dim}, dims::Dims; derivative::Order=Order(1)) where {Prop <: NamedTuple, dim}
     template = allocate_basis_values(Prop, basis, Val(dim); derivative)
-    njets = derivative_count(derivative)
-    # Only the first `njets` properties are re-evaluated by a deferred array;
-    # anything after them is caller-owned storage and is always allocated.
-    vals = NamedTuple{keys(template)}(ntuple(Val(length(template))) do k
-        v = template[k]
-        sz = (size(v)..., dims...)
-        L && k <= njets ? DeferredBasisValues{eltype(v)}(sz) : fill(zero(eltype(v)), sz)
-    end)
+    vals = map(v -> fill(zero(eltype(v)), (size(v)..., dims...)), template)
     indices = _generate_supportnodes(basis, mesh, dims)
     BasisWeightArray(basis, vals, indices, derivative)
 end
-function _generate_basis_weights(::Type{T}, basis, mesh::AbstractMesh, dims::Dims; derivative::Order=Order(1), name=Val(:w), deferred=Val(false)) where {T}
-    _generate_basis_weights(basis_property_type(T, name), basis, mesh, dims, derivative, asdeferredval(deferred))
+function _generate_basis_weights(::Type{T}, basis, mesh::AbstractMesh, dims::Dims; derivative::Order=Order(1), name=Val(:w)) where {T}
+    _generate_basis_weights(basis_property_type(T, name), basis, mesh, dims; derivative)
 end
-
-@inline asdeferredval(::Val{L}) where {L} = Val(L::Bool)
-@inline asdeferredval(deferred::Bool) = Val(deferred)
-
-@inline derivative_count(::Order{k}) where {k} = k + 1
-
-# A `Kernel` needs no per-particle state, its value at a node depending on nothing
-# but that node. Bases fitting their values over the whole support do the fitting
-# here rather than in `update!`.
-@inline deferred_particle_state(::Order, basis, pt, mesh, window, filter) = nothing
-@inline function deferred_node_jet(order::Order, basis, ::Nothing, pt, mesh, window, filter, ip)
-    @_propagate_inbounds_meta
-    nodal_basis_jet(order, basis, pt, mesh, window[ip])
-end
-
-# FEM and IGA shapes cannot be evaluated in a transfer: they also derive cell
-# geometry that the equations read back from storage. One answer per basis, so
-# none can be half-enabled.
-can_defer_basis(::Type{<: Kernel}) = true
-can_defer_basis(::Type) = false
-
-check_deferred_basis(basis) =
-    can_defer_basis(typeof(basis)) ? nothing :
-    error("basis values can only be deferred for a basis a transfer can evaluate on its own, which $(nameof(typeof(basis))) is not: it also derives cell geometry that the equations read back from storage.")
 
 _generate_supportnodes(basis, mesh::CartesianMesh, dims) = map(_ -> initial_supportnodes(basis, mesh), CartesianIndices(dims))
 
@@ -512,10 +399,6 @@ In the `Prop` forms, `Prop` follows the same rules as in
 `BasisWeight(Prop, basis, mesh)`: its first field defines the basis value name
 and scalar type, generated derivative fields follow it, and its remaining
 fields are appended as custom storage.
-
-Passing `deferred=true` allocates no storage for the basis values and evaluates
-them inside each transfer instead. See the manual section on deferred basis
-weights for what that trades and which bases allow it.
 """
 function generate_basis_weights end
 
@@ -530,9 +413,7 @@ Base.size(x::BasisWeightArray) = size(getfield(x, :indices))
 @inline function Base.view(x::BasisWeightArray, I...)
     indices = view(getfield(x, :indices), I...)
     vals = map(vals -> viewcol(vals, Val(ndims(x)), I...), getfield(x, :vals))
-    # The slot is shared, not copied: a view taken once outside the time loop
-    # then follows the parent's per-step `update!(...; deferred=true/false)`.
-    BasisWeightArray(getfield(x, :basis), vals, indices, derivative_order(x), getfield(x, :deferring))
+    BasisWeightArray(basis(x), vals, indices, derivative_order(x))
 end
 
 Base.propertynames(x::BasisWeightArray) = propertynames(getfield(x, :vals))
@@ -575,14 +456,6 @@ end
     @boundscheck checkbounds(A, colons..., I...)
     @inbounds view(A, colons..., I...)
 end
-# A placeholder must not become a `SubArray`: `deferred_order` looks for
-# `DeferredBasisValues` in the field type, so wrapping it would make a view of
-# deferred weights read storage that was never filled.
-@inline function viewcol(A::DeferredBasisValues{T}, ::Val{N}, I...) where {T, N}
-    colons = nfill(:, Val(ndims(A)-N))
-    @boundscheck checkbounds(A, colons..., I...)
-    DeferredBasisValues{T}(map(length, Base.index_shape(Base.to_indices(A, (colons..., I...))...)))
-end
 
 function _show_basis_weight_array(io::IO, weights::BasisWeightArray)
     print(io, Base.dims2string(size(weights)), " ", ndims(weights)==1 ? "BasisWeightVector" : "BasisWeightArray", ": \n")
@@ -602,11 +475,6 @@ Base.show(io::IO, weights::BasisWeightArray) = _show_basis_weight_array(io, weig
     end
     true
 end
-# A deferred transfer spells "no filter" as `nothing`.
-@inline filterpasses(::Nothing, i) = true
-@inline filterpasses(A::AbstractArray{Bool}, i) = (@_propagate_inbounds_meta; A[i])
-
-@inline alltrue(::Nothing, ::CartesianIndices) = true
 @inline function alltrue(A::Trues, indices::CartesianIndices)
     @debug checkbounds(A, indices)
     true
@@ -658,35 +526,6 @@ end
     update_basis_values!(bw, b, pt, mesh, filter)
 end
 
-"""
-    Tesserae.isdeferred(weights)
-
-Whether transfers evaluate `weights`' basis values instead of reading stored
-ones. True both for weights built with `generate_basis_weights(...; deferred=true)`,
-which store nothing, and for stored weights switched over with
-`update!(..., deferred=true)`.
-"""
-isdeferred(weights::BasisWeightArray) = storageless(weights) || _deferring(deferring_state(weights))
-@inline deferred_filter(weights::BasisWeightArray) = _deferred_filter(deferring_state(weights))
-
-# A deferred twin sharing everything with `weights` and owning no storage, so
-# `select_weights` can build one per transfer for free. Internal: this is how
-# `update!(...; deferred=true)` reaches the type.
-function as_deferred(weights::BasisWeightArray, filter = deferred_filter(weights))
-    b = basis(weights)
-    order = derivative_order(weights)
-    njets = derivative_count(order)
-    storageless(weights) && return BasisWeightArray(b, getfield(weights, :vals), getfield(weights, :indices), order, filter)
-    stored = getfield(weights, :vals)
-    # Mirrors `_generate_basis_weights`: only the first `njets` properties are
-    # re-evaluated, the caller-owned storage after them being shared as-is.
-    vals = NamedTuple{keys(stored)}(ntuple(Val(length(stored))) do k
-        v = stored[k]
-        k <= njets ? DeferredBasisValues{eltype(v)}(size(v)) : v
-    end)
-    BasisWeightArray(b, vals, getfield(weights, :indices), order, filter)
-end
-
 # See the note on `@Const` and nested containers in src/Transfer/gpu.jl.
 @kernel function gpukernel_update_weight(weights, particles, mesh, filter)
     p = @index(Global)
@@ -708,32 +547,9 @@ end
 ```
 
 where [`LazyRow`](https://juliaarrays.github.io/StructArrays.jl/stable/#Lazy-row-iteration) is provided in [StructArrays.jl](https://github.com/JuliaArrays/StructArrays.jl).
-
-On weights built with `generate_basis_weights(...; deferred=true)` there is no storage
-to fill, so this is a no-op and a loop written for stored weights runs unchanged.
-On weights that do store their values, `deferred=true` skips the fill and tells
-transfers to evaluate instead of read, until a later `update!` without it refills
-them. It is the per-step form of the same choice, and it errors on a basis that
-cannot defer rather than silently doing nothing.
 """
 function update!(weights::AbstractArray{<: BasisWeight}, particles::StructArray, mesh::AbstractMesh,
-                 filter::AbstractArray{Bool}=Trues(size(mesh)); deferred::Bool=storageless(weights))
-    # Recorded before the early return below: weights that store nothing still
-    # need the filter, it being their transfers that do the correcting.
-    if deferred || storageless(weights)
-        _record_filter!(deferring_state(weights), filter)
-    end
-    if storageless(weights)
-        deferred || error("update!: these weights were built with `deferred=true` and have no storage for basis values, so they cannot be materialized. Build them without `deferred=true` to store the values.")
-        return weights
-    end
-
-    if deferred
-        can_defer(typeof(weights)) || _refuse_deferral(weights)
-        return set_deferring!(weights, true)
-    end
-    set_deferring!(weights, false)
-
+                 filter::AbstractArray{Bool}=Trues(size(mesh)))
     n = length(particles)
     @assert length(weights) ≥ n
     @assert size(mesh) == size(filter)

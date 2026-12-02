@@ -93,9 +93,7 @@ function G2P_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), pr
         end
         code = quote
             $code
-            Tesserae.select_weights($weights) do w
-                Tesserae.G2P(($grid, $particles, $weights, $p) -> $body, Tesserae.get_device($grid), Val($schedule), $(narrowed_grid_expr(grid, program.equations, i)), $particles, w)
-            end
+            Tesserae.G2P(($grid, $particles, $weights, $p) -> $body, Tesserae.get_device($grid), Val($schedule), $(narrowed_grid_expr(grid, program.equations, i)), $particles, $weights)
         end
     end
 
@@ -115,11 +113,9 @@ function G2P_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vect
 
     code = Expr(:block)
     cols = something(cols, WeightColumnsBinding(collect_transfer_refs(sum_equations, ip)))
-    ti = TrailingIndexed(weights, p, particles, grid, window, cols)
+    ti = TrailingIndexed(weights, p, cols)
     scope = TransferScope([grid=>i, particles=>p, ti=>ip]; cache=true)
-    # Deferred weights snapshot the particle row when the columns bind, so a
-    # binding this half holds for the P2G half must land here, before any
-    # particle equation moves `x[p]`.
+    # The P2G half can reuse columns even when G2P only reads grid values.
     preload_cols && push_unique!(scope.replacements[p], weight_columns_binding_expr(ti))
 
     if !isempty(sum_equations)
@@ -139,7 +135,7 @@ function G2P_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vect
         end
 
         code = quote
-            $(support_window_exprs(binding, weights, particles, p, grid)...)
+            $(support_window_exprs(binding, weights, p)...)
             $(particle_replacements...)
             $(inits...)
             for $ip in eachindex($window)
