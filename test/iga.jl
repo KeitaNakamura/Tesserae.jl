@@ -284,6 +284,7 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
         measure = zeros(Float64, size(feweights))
         @test (@inferred update!(feweights, points, mesh; measure)) === feweights
         @test supportnodes(feweights[1, meshcells[1]]) == supportnodes(mesh, meshcells[1])
+        @test view(feweights, :, meshcells[1]).w == view(feweights, :, 1).w
         @test sum(feweights[1, meshcells[1]].w) ≈ 1
         @test isapprox(sum(feweights[1, meshcells[1]].∇w), Vec(0.0, 0.0); atol=1e-14)
         @test sum(measure[:, meshcells[1]]) ≈ 1/16

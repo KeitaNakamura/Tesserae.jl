@@ -411,8 +411,10 @@ generate_basis_weights(mesh::FEMesh, dims...; kwargs...) = _generate_basis_weigh
 Base.size(x::BasisWeightArray) = size(getfield(x, :indices))
 
 @inline function Base.view(x::BasisWeightArray, I...)
-    indices = view(getfield(x, :indices), I...)
-    vals = map(vals -> viewcol(vals, Val(ndims(x)), I...), getfield(x, :vals))
+    storage = supportnodes_storage(x)
+    J = Base.to_indices(storage, I)
+    indices = view(storage, J...)
+    vals = map(vals -> viewcol(vals, Val(ndims(x)), J...), getfield(x, :vals))
     BasisWeightArray(basis(x), vals, indices, derivative_order(x))
 end
 
