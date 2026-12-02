@@ -107,16 +107,11 @@ function G2P(f, ::CPUDevice, ::Val{scheduler}, grid, particles, weights) where {
     end
 end
 
-function G2P_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vector, nosum_equations::Vector, binding::SupportWindowBinding=SupportWindowBinding(),
-                      cols::Union{WeightColumnsBinding,Nothing}=nothing; preload_cols::Bool=false)
+function G2P_sum_expr((grid,i), (particles,p), (weights,ip), sum_equations::Vector, nosum_equations::Vector, binding::SupportWindowBinding=SupportWindowBinding())
     (; window) = binding
 
     code = Expr(:block)
-    cols = something(cols, WeightColumnsBinding(collect_transfer_refs(sum_equations, ip)))
-    ti = TrailingIndexed(weights, p, cols)
-    scope = TransferScope([grid=>i, particles=>p, ti=>ip]; cache=true)
-    # The P2G half can reuse columns even when G2P only reads grid values.
-    preload_cols && push_unique!(scope.replacements[p], weight_columns_binding_expr(ti))
+    scope = TransferScope([grid=>i, particles=>p, TrailingIndexed(weights, p)=>ip]; cache=true)
 
     if !isempty(sum_equations)
         sum_equations = resolve_sum_equations(sum_equations, scope, "@G2P", p)

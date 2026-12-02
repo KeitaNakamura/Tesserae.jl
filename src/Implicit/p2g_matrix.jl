@@ -188,21 +188,11 @@ function P2G_Matrix_expr(schedule::QuoteNode, ((grid_i,grid_j),(i,j)), (particle
     equations = program.equations
     check_matrix_program("@P2G_Matrix", equations)
 
-    # Weight references resolve through per-particle columns, like the transfer
-    # macros; see the weight-references note in program.jl. With one weight set
-    # on both sides the columns are bound once and shared by the row and column
-    # node lookups.
     shared_weights = grid_i == grid_j && weights_i == weights_j
-    names_i = collect_transfer_refs(equations, ip)
-    names_j = collect_transfer_refs(equations, jp)
-    # The side holding `load=true` emits the binding only when it resolves a
-    # weight ref, so the row side may hand the load to the column side when the
-    # equations reference weights through `jp` alone.
-    cols_i = WeightColumnsBinding(shared_weights ? union(names_i, names_j) : names_i)
-    cols_j = shared_weights ? WeightColumnsBinding(cols_i; load=isempty(names_i)) : WeightColumnsBinding(names_j)
+    row_weights = TrailingIndexed(weights_i′, p)
+    col_weights = shared_weights ? row_weights : TrailingIndexed(weights_j′, p)
     scope = TransferScope([grid_i′=>i, grid_j′=>j, particles=>p,
-                           TrailingIndexed(weights_i′, p, cols_i)=>ip,
-                           TrailingIndexed(weights_j′, p, cols_j)=>jp]; cache=true)
+                           row_weights=>ip, col_weights=>jp]; cache=true)
     equations = map(equations) do eq
         TransferEquation(eq.kind, eq.lhs, resolve_refs(eq.rhs, scope), eq.op)
     end

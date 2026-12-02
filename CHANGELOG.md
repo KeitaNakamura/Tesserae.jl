@@ -65,9 +65,8 @@ All notable changes to Tesserae.jl will be documented in this file.
   those combinations silently produced negative and unbounded weights.
   `Polynomial(Quadratic())` and `Polynomial(MultiQuadratic())` remain valid on
   their own.
-- `@G2P2G` emitted a read of an unbound variable when the grid-to-particle `@∑`
-  half referenced no weight property while the particle-to-grid half did. In
-  that shape the weight columns now bind before the particle equations.
+- Fixed an unbound variable in `@G2P2G` when the particle-to-grid half read
+  weights and the grid-to-particle half did not.
 - `copy` on a `CartesianMesh` (and hence on a generated grid) threw
   `UndefVarError`.
 - `@P2G_Matrix` assembling the FEM cell path into a dense matrix failed on
