@@ -117,31 +117,20 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     particle_equations = vcat(stages.g2p_sum, stages.g2p_nosum, stages.p2g_sum)
     weight_names = collect_transfer_refs(particle_equations, ip)
     @gensym transfer_partition
-    code = quote
-        Tesserae.check_transfer_arguments("@G2P2G", $grid, $particles, $weights, $transfer_partition)
-    end
-    # Check the weight fields before the prologue clears the grid.
-    if !isempty(weight_names)
-        push!(code.args, :(Tesserae.check_g2p2g_weights($weights, $particles, $transfer_partition, $(QuoteNode(Tuple(weight_names))))))
-    end
+    weight_check = isempty(weight_names) ? nothing :
+        :(Tesserae.check_g2p2g_weights($weights, $particles, $transfer_partition, $(QuoteNode(Tuple(weight_names)))))
     body = Expr(:block)
     binding = SupportWindowBinding()
     if !isempty(stages.g2p_sum) || !isempty(stages.g2p_nosum)
         expr = G2P_sum_expr((grid,i), (particles,p), (weights,ip), stages.g2p_sum, stages.g2p_nosum, binding)
-        body = quote
-            $body
-            $expr
-        end
+        push!(body.args, expr)
     end
 
     zeroed = Expr(:tuple)
     if !isempty(stages.p2g_sum)
         p2g_binding = isempty(stages.g2p_sum) ? binding : SupportWindowBinding(binding; load=false)
         zeroed, expr = P2G_sum_expr((grid,i), (particles,p), (weights,ip), stages.p2g_sum, p2g_binding)
-        body = quote
-            $body
-            $expr
-        end
+        push!(body.args, expr)
     end
 
     if !DEBUG
@@ -157,12 +146,13 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     end
     call = isempty(stages.p2g_nosum) ? :(Tesserae.G2P2G($(args...))) : :(Tesserae.G2P2G_halves($(args...)))
     code = quote
-        $code
-        $bind
-        $call
+        let $transfer_partition = $partition
+            Tesserae.check_transfer_arguments("@G2P2G", $grid, $particles, $weights, $transfer_partition)
+            $weight_check
+            $bind
+            $call
+        end
     end
-
-    code = Expr(:let, :($transfer_partition = $partition), code)
     code = interpolate_transfer_values(code, program)
     esc(prettify(code; lines=true, alias=false))
 end
