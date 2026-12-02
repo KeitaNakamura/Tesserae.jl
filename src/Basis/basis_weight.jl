@@ -565,7 +565,7 @@ function update!(weights::AbstractArray{<: BasisWeight}, particles::StructArray,
         @threaded for p in 1:n
             @inbounds update!(weights[p], LazyRow(particles, p), mesh, filter)
         end
-    else
+    elseif n != 0
         kernel = gpukernel_update_weight(backend)
         kernel(weights, particles, mesh, filter; ndrange=n)
     end
