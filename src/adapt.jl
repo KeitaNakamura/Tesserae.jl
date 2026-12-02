@@ -104,27 +104,14 @@ KernelAbstractions.get_backend(points::QuadraturePoints) = get_backend(parent(po
 Adapt.adapt_structure(to, A::CellSupportMatrix) = CellSupportMatrix(adapt(to, cellsupports(A)), size(A)...)
 KernelAbstractions.get_backend(A::CellSupportMatrix) = get_backend(cellsupports(A))
 
-# The copy gets its own cleared flag: the choice is not carried across the move
-# because the values are not either. Any other `to` -- notably a kernel launch --
-# drops the flag, `select_weights` having already read it.
-function Adapt.adapt_structure(to::AbstractDevice, weights::BasisWeightArray)
-    b = basis(weights)
-    vals = map(a -> adapt(to, a), getfield(weights, :vals))
-    indices = adapt(to, getfield(weights, :indices))
-    BasisWeightArray(b, vals, indices, derivative_order(weights), deferring_flag(b))
-end
 function Adapt.adapt_structure(to, weights::BasisWeightArray)
     b = basis(weights)
     vals = map(a -> adapt(to, a), getfield(weights, :vals))
     indices = adapt(to, getfield(weights, :indices))
-    # A `DeferralState` is host-side bookkeeping and does not survive; a filter
-    # in that slot is real data a deferred kernel reads, and travels with it.
-    BasisWeightArray(b, vals, indices, derivative_order(weights), adapt(to, deferring_state(weights)))
+    BasisWeightArray(b, vals, indices, derivative_order(weights))
 end
 function KernelAbstractions.get_backend(weights::BasisWeightArray)
-    # Deferred value arrays report `nothing`, so the stored arrays and the support
-    # indices decide, and any that do report must agree.
-    backends = filter(!isnothing, map(get_backend, values(getfield(weights, :vals))))
+    backends = map(get_backend, values(getfield(weights, :vals)))
     backend = get_backend(getfield(weights, :indices))
     @assert all(==(backend), backends)
     backend
@@ -196,5 +183,3 @@ end
 function Adapt.adapt_structure(to, A::HybridArray)
     HybridArray(adapt(to, parent(A)), adapt(to, flatten(A)), get_device(A))
 end
-
-Adapt.adapt_structure(to, ::DeferralState) = nothing

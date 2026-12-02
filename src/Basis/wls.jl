@@ -111,48 +111,6 @@ Base.show(io::IO, wls::WLS) = print(io, WLS, "(", wls.kernel, ", ", wls.poly, ")
 @inline has_closed_form_moments(::Any, ::Any) = false
 @inline has_closed_form_moments(::Union{BSpline{Quadratic}, BSpline{Cubic}}, ::Polynomial{Linear}) = true
 
-# The moment matrix is per-particle, so it is built in the support loop's preamble
-# and read by every node. `full` is carried rather than acted on, so both arms of
-# `KernelCorrection`'s node evaluation share a type.
-@inline function wls_deferred_state(order::Order, kernel, poly, pt, mesh::CartesianMesh, window, filter, full::Bool)
-    xₚ = getx(pt)
-    P₀__ = jet(order, poly, zero(xₚ))
-    P₀ = value(poly, zero(xₚ))
-    full && return (true, zero(P₀ ⊗ P₀), P₀__)
-    # The same shortcut `update_basis_values!` takes, worth more here because a
-    # deferred transfer pays the sum per transfer rather than once per `update!`.
-    if has_closed_form_moments(kernel, poly) && filter === nothing &&
-            all(size(window) .== support_width(kernel))
-        return (false, full_support_moment_matrix_inv(kernel, mesh), P₀__)
-    end
-    M = fastsum(eachindex(window)) do ip
-        @inbounds begin
-            i = window[ip]
-            w = only(nodal_basis_jet(Order(0), kernel, pt, mesh, i)) * filterpasses(filter, i)
-            P = value(poly, mesh[i] - xₚ)
-            w * P ⊗ P
-        end
-    end
-    (false, inv(M), P₀__)
-end
-
-@inline function wls_deferred_jet(kernel, poly, state, pt, mesh::CartesianMesh, window, filter, ip)
-    @_propagate_inbounds_meta
-    _, M⁻¹, P₀__ = state
-    i = window[ip]
-    w = only(nodal_basis_jet(Order(0), kernel, pt, mesh, i)) * filterpasses(filter, i)
-    P = value(poly, mesh[i] - getx(pt))
-    wq = w * (M⁻¹ * P)
-    map(P₀ -> wq ⊡ P₀, P₀__)
-end
-
-@inline deferred_particle_state(order::Order, wls::WLS, pt, mesh::CartesianMesh, window, filter) =
-    wls_deferred_state(order, wls.kernel, wls.poly, pt, mesh, window, filter, false)
-@inline deferred_node_jet(::Order, wls::WLS, state::Tuple, pt, mesh::CartesianMesh, window, filter, ip) =
-    (@_propagate_inbounds_meta; wls_deferred_jet(wls.kernel, wls.poly, state, pt, mesh, window, filter, ip))
-
-can_defer_basis(::Type{<: WLS}) = true
-
 # For `MultiLinear` the fit decomposes into `dim` independent 1-D fits, cheaper
 # than one pass over the whole support with a `(dim+1)²` inverse. What makes the
 # decomposition exact is the absence of a filter, whose type selects between this
@@ -169,13 +127,3 @@ can_defer_basis(::Type{<: WLS}) = true
         scalarize_axis_values(order, bw_1d)
     end
 end
-
-@generated function wls_axis_jet_at(::Order{k}, axisjets::NTuple{dim, Any}, offsets::NTuple{dim, Int}) where {k, dim}
-    quote
-        @_inline_meta
-        vals1d = @ntuple $dim d -> (@ntuple $(k+1) a -> axisjets[d][a][offsets[d]])
-        @ntuple $(k+1) a -> only(prod_each_dimension(Order(a-1), vals1d...))
-    end
-end
-
-@inline node_offsets(window, ip) = (@_propagate_inbounds_meta; Tuple(window[ip] - first(window)) .+ 1)

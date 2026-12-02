@@ -6,9 +6,9 @@
 
 # Logical grid indices, not `SpGrid` storage tokens: the global DOF tables are
 # built on logical indices.
-@inline function matrix_support_window(weights, particles, p, grid)
+@inline function matrix_support_window(weights, p, grid)
     @_propagate_inbounds_meta
-    window = transfer_support_window(weights, particles, p, get_mesh(grid))
+    window = transfer_support_window(weights, p)
     @boundscheck checkbounds(get_mesh(grid), window)
     window
 end
@@ -31,15 +31,15 @@ function matrix_supportnodes(bw_i, grid_i, bw_j, grid_j)
     nodes_i, nodes_j
 end
 
-function matrix_block_supportnodes(weights, particles, particle_indices, grid)
+function matrix_block_supportnodes(weights, particle_indices, grid)
     @_propagate_inbounds_meta
     mesh = get_mesh(grid)
     p, remaining_particles = Iterators.peel(particle_indices)
-    nodes = transfer_support_window(weights, particles, p, mesh)
+    nodes = transfer_support_window(weights, p)
     first_node = first(nodes)
     last_node = last(nodes)
     for p in remaining_particles
-        nodes = transfer_support_window(weights, particles, p, mesh)
+        nodes = transfer_support_window(weights, p)
         first_node = CartesianIndex(map(min, Tuple(first_node), Tuple(first(nodes))))
         last_node = CartesianIndex(map(max, Tuple(last_node), Tuple(last(nodes))))
     end
@@ -69,8 +69,8 @@ function P2G_Matrix(f, ::CPUDevice, ::Val{scheduler}, grids, particles, weights,
     matrix_buffer_pool = strategy(partition).matrix_buffer_pool
     partitioned_foreach(strategy(partition), Val(scheduler)) do block
         block_particle_indices = particle_indices(partition, particles, block)
-        nodes_i = matrix_block_supportnodes(weights[1], particles, block_particle_indices, grids[1])
-        nodes_j = grids[1] === grids[2] && weights[1] === weights[2] ? nodes_i : matrix_block_supportnodes(weights[2], particles, block_particle_indices, grids[2])
+        nodes_i = matrix_block_supportnodes(weights[1], block_particle_indices, grids[1])
+        nodes_j = grids[1] === grids[2] && weights[1] === weights[2] ? nodes_i : matrix_block_supportnodes(weights[2], block_particle_indices, grids[2])
         @inline f(grids, particles, weights, block_particle_indices, BlockAssembly(nodes_i, nodes_j, matrix_buffer_pool))
     end
 end
@@ -106,16 +106,6 @@ function P2G_Matrix(f, ::CPUDevice, ::Val{scheduler}, grids, particles::Quadratu
         @inline f(grids, particles, weights, particle_indices(partition, particles, cell), CellAssembly())
     end
 end
-
-function check_arguments_for_P2G_Matrix(grid, particles, weights, partition)
-    check_transfer_arguments("@P2G_Matrix", grid, particles, weights, partition)
-    # This macro reads the stored values directly, so deferred weights would
-    # assemble from storage left unfilled -- a zero matrix, silently.
-    _reject_deferred_matrix(weights)
-end
-_reject_deferred_matrix(weights) =
-    isdeferred(weights) && error("@P2G_Matrix: cannot assemble from deferred basis weights; it reads the stored values, which deferring leaves unfilled. Call `update!` without `deferred=true` first.")
-_reject_deferred_matrix(weights::Tuple) = foreach(_reject_deferred_matrix, weights)
 
 # ---- macro implementation ----
 
@@ -211,8 +201,8 @@ function P2G_Matrix_expr(schedule::QuoteNode, ((grid_i,grid_j),(i,j)), (particle
     cols_i = WeightColumnsBinding(shared_weights ? union(names_i, names_j) : names_i)
     cols_j = shared_weights ? WeightColumnsBinding(cols_i; load=isempty(names_i)) : WeightColumnsBinding(names_j)
     scope = TransferScope([grid_i′=>i, grid_j′=>j, particles=>p,
-                           TrailingIndexed(weights_i′, p, particles, grid_i′, gridindices_i, cols_i)=>ip,
-                           TrailingIndexed(weights_j′, p, particles, grid_j′, gridindices_j, cols_j)=>jp]; cache=true)
+                           TrailingIndexed(weights_i′, p, cols_i)=>ip,
+                           TrailingIndexed(weights_j′, p, cols_j)=>jp]; cache=true)
     equations = map(equations) do eq
         TransferEquation(eq.kind, eq.lhs, resolve_refs(eq.rhs, scope), eq.op)
     end
@@ -277,13 +267,13 @@ function P2G_Matrix_expr(schedule::QuoteNode, ((grid_i,grid_j),(i,j)), (particle
 
     supportnodes_expr = if shared_weights
         quote
-            $gridindices_i = Tesserae.matrix_support_window($weights_i′, $particles, $p, $grid_i′)
+            $gridindices_i = Tesserae.matrix_support_window($weights_i′, $p, $grid_i′)
             $gridindices_j = $gridindices_i
         end
     else
         quote
-            $gridindices_i = Tesserae.matrix_support_window($weights_i′, $particles, $p, $grid_i′)
-            $gridindices_j = Tesserae.matrix_support_window($weights_j′, $particles, $p, $grid_j′)
+            $gridindices_i = Tesserae.matrix_support_window($weights_i′, $p, $grid_i′)
+            $gridindices_j = Tesserae.matrix_support_window($weights_j′, $p, $grid_j′)
         end
     end
 
@@ -346,8 +336,8 @@ function P2G_Matrix_expr(schedule::QuoteNode, ((grid_i,grid_j),(i,j)), (particle
 
     body = quote
         let
-            $check_arguments_for_P2G_Matrix($grid_i, $particles, $weights_i, $partition)
-            $check_arguments_for_P2G_Matrix($grid_j, $particles, $weights_j, $partition)
+            $check_transfer_arguments("@P2G_Matrix", $grid_i, $particles, $weights_i, $partition)
+            $check_transfer_arguments("@P2G_Matrix", $grid_j, $particles, $weights_j, $partition)
             $(map(t -> t.init, targets)...)
             $fillzero_matrix_targets
             Tesserae.P2G_Matrix((($grid_i′,$grid_j′), $particles, ($weights_i′,$weights_j′), $particle_indices, $matrix_assembly) -> $body,

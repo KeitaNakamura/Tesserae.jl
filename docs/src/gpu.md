@@ -237,7 +237,6 @@ end
 For a plain sparse matrix the canonical sparsity pattern is checked on the CPU from the stored entry count of every column, while on the device only the total is checked, because walking the stored rows would cost a kernel launch and a readback on every call.
 A block view carries the pattern it was created with, so its check is the same on both.
 Views taken with `view` are CPU-only.
-`@P2G_Matrix` reads the stored basis weights, so weights generated with `deferred=true` are rejected on GPU as they are on the CPU.
 
 ### Reducing and solving
 
@@ -302,17 +301,9 @@ The main changes are:
 
 - Remove `@threaded`, which has no GPU form. A [`Partition`](@ref) may be kept, but must be moved with `gpu` and updated after the move; `reorder_particles!` works on the moved partition too, though particles outside the mesh are an error there instead of being kept at the end of the array.
 - Move the simulation objects to GPU with `gpu_preserve` after CPU-side setup.
-- Generate the basis weights with `deferred=true` (see [Deferred basis weights](@ref)): evaluating the values inside the transfers outruns reading stored ones on GPU, and the weights then occupy no memory.
 - Keep grid and particle calculations inside GPU operations, using `@P2G`, `@G2P`, and `@foreach`.
 - Rewrite the slip floor boundary condition with a boundary-slice `@foreach` loop to avoid scalar indexing on GPU arrays.
 - Copy data back with `cpu` only when writing VTK output.
-
-For reference, the compute-only runtime on an NVIDIA GeForce RTX 5090, excluding VTK output and the first-call kernel compilation, is:
-
-| Precision | # Particles | # Iterations | Execution time (w/o output) |
-| --------- | ----------- | ------------ | ---------------------------- |
-| Float64   | 1.48M       | 1.8k         | 31 sec                       |
-| Float32   | 1.48M       | 1.8k         | 8 sec                        |
 
 The VTK output is written to `output/taylor_impact_gpu`.
 
@@ -374,8 +365,8 @@ function main()
     @. particles.Cᵖ⁻¹ = one(particles.Cᵖ⁻¹)
     particles.v .= Ref(Vec(T(0), T(0), T(-227))) # Set initial velocity
 
-    ## Basis weights, evaluated inside the transfers instead of being stored
-    weights = generate_basis_weights(T, KernelCorrection(BSpline(Quadratic())), grid.x, length(particles); deferred=true)
+    ## Basis weights
+    weights = generate_basis_weights(T, KernelCorrection(BSpline(Quadratic())), grid.x, length(particles))
 
     ## Paraview output setup
     outdir = mkpath(joinpath("output", "taylor_impact_gpu"))
