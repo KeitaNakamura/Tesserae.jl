@@ -52,25 +52,22 @@ span_weight(knot_vector, span) = (knot_vector[span+1] - knot_vector[span]) / 2
 Evaluate the tensor-product B-spline basis functions and their parametric
 gradients on a patch span. With `Order(0)`, the gradient result is `nothing`.
 """
-@generated function iga_basis_values_and_gradients(patch::IGAPatch{dim,T,Degrees}, span::CartesianIndex{dim}, ξ::Vec{dim}, order::Order{k}=Order(1)) where {dim, T, Degrees, k}
-    support_dims = map(degree -> degree.parameters[1] + 1, fieldtypes(Degrees))
-    support_indices = map(Tuple, CartesianIndices(support_dims))
-    values = map(I -> :(only(tuple_otimes(map(getindex, N, $I)))), support_indices)
-    gradient_code = if k == 1
-        gradients = map(support_indices) do I
-            axis_jets = :(map(tuple, map(getindex, N, $I), map(getindex, dN, $I)))
-            :(only(prod_each_dimension(Order(1), $axis_jets...)))
-        end
-        quote
-            dN = map(last, values_1d)
-            SVector(($(gradients...),))
-        end
+function iga_basis_values_and_gradients(patch::IGAPatch{dim}, span::CartesianIndex{dim}, ξ::Vec{dim}, order::Order{k}=Order(1)) where {dim, k}
+    support = CartesianIndices(map(degree -> _degree(degree) + 1, degrees(patch)))
+    values_1d = map(cox_de_boor_values_and_derivatives, degrees(patch), patch.knot_vectors, Tuple(span), Tuple(ξ), nfill(order, Val(dim)))
+    N = map(first, values_1d)
+    values = ntuple(Val(length(support))) do i
+        I = Tuple(@inbounds support[i])
+        only(tuple_otimes(map(getindex, N, I)))
     end
-    quote
-        values_1d = map(cox_de_boor_values_and_derivatives, degrees(patch), patch.knot_vectors, Tuple(span), Tuple(ξ), nfill(order, Val($dim)))
-        N = map(first, values_1d)
-        SVector(($(values...),)), $gradient_code
+    k == 1 || return SVector(values), nothing
+    dN = map(last, values_1d)
+    gradients = ntuple(Val(length(support))) do i
+        I = Tuple(@inbounds support[i])
+        axis_jets = map(tuple, map(getindex, N, I), map(getindex, dN, I))
+        only(prod_each_dimension(Order(1), axis_jets...))
     end
+    SVector(values), SVector(gradients)
 end
 
 """
