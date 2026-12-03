@@ -96,8 +96,7 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
 end
 # An order-`n` cell spans `n` intervals, so its nodes are `n(I-1)+1` to `nI+1`.
 _cellnodes_ranges(::Order{n}, cellsize::Dims) where {n} = maparray(I -> (n*I-(n-1)*oneunit(I)):(n*I+oneunit(I)), CartesianIndices(cellsize))
-@inline function _cellnodes_connectivities(shape::S, CI::CartesianIndices{dim}) where {dim, S<:Union{Line2,Line3,Line4,Quad4,Quad8,Quad9,Hex8,Hex20,Hex27}}
-    get_dimension(shape) == dim || throw(MethodError(_cellnodes_connectivities, (shape, CI)))
+@inline function _cellnodes_connectivities(shape::Union{Line2,Line3,Line4,Quad4,Quad8,Quad9,Hex8,Hex20,Hex27}, CI::CartesianIndices)
     order = _order_value(get_order(shape))
     entries = map(localnodes(shape)) do node
         indices = map(x -> round(Int, (x+1)*order/2)+1, Tuple(node))

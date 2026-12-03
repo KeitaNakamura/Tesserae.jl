@@ -24,10 +24,7 @@ function from_gmsh_shape(name::String)
     error("\"$name\" is not supported yet")
 end
 
-const GmshIdentityConnectivity = Union{Tesserae.Line2, Tesserae.Line3, Tesserae.Line4,
-    Tesserae.Tri3, Tesserae.Tet4, Tesserae.Quad4, Tesserae.Quad8, Tesserae.Quad9,
-    Tesserae.Hex8, Tesserae.Hex20, Tesserae.Hex27}
-from_gmsh_connectivity(shape::GmshIdentityConnectivity) = SVector(ntuple(identity, Tesserae.nlocalnodes(shape)))
+from_gmsh_connectivity(shape::Tesserae.Shape) = SVector(ntuple(identity, Tesserae.nlocalnodes(shape)))
 from_gmsh_connectivity(::Tesserae.Tri6) = SVector(1, 2, 3, 4, 6, 5)
 from_gmsh_connectivity(::Tesserae.Tet10) = SVector(1, 2, 3, 4, 5, 7, 8, 6, 9, 10)
 
