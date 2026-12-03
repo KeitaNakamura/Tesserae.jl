@@ -611,29 +611,3 @@ end
 end
 
 end
-@testset "Sparse lookup views share storage without update state" begin
-    for dim in 1:3
-        mesh = CartesianMesh(1.0, ntuple(_ -> (0, 6), dim)...)
-        owner = Tesserae.SpIndices(mesh)
-        activity = [isodd(sum(Tuple(I))) for I in CartesianIndices(Tesserae.nblocks(owner))]
-        update_sparsity!(owner, activity)
-        lookup = @inferred Tesserae.sparse_lookup_view(owner)
-        @test lookup.workspace === nothing
-        @test Tesserae.blocknumbering(lookup) === Tesserae.blocknumbering(owner)
-        @test Tesserae.sparse_lookup_view(lookup) === lookup
-        @test collect(Tesserae.activeindices(lookup)) == collect(Tesserae.activeindices(owner))
-        @test all(I -> lookup[I] == owner[I], CartesianIndices(mesh))
-        update_sparsity!(owner, .!activity)
-        @test all(I -> lookup[I] == owner[I], CartesianIndices(mesh))
-        @test_throws BoundsError lookup[ntuple(_ -> 0, dim)...]
-    end
-    mesh = CartesianMesh(1.0, (0,6))
-    grid = generate_grid(SpArray, @NamedTuple{x::Vec{1,Float64}, m::Float64, v::Vec{1,Float64}}, mesh)
-    update_sparsity!(grid, trues(Tesserae.nblocks(mesh)))
-    lookup = Tesserae.sparse_lookup_view(grid)
-    @test Tesserae.get_spinds(lookup).workspace === nothing
-    @test Tesserae.get_data(lookup.m) === Tesserae.get_data(grid.m)
-    lookup.m[2] = 3
-    @test grid.m[2] == 3
-    @test Tesserae.get_spinds(grid).workspace !== nothing
-end

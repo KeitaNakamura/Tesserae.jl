@@ -84,7 +84,7 @@ function P2G_Matrix(f::F, device::GPUDevice, schedule::Val, grids, particles, we
     backend = get_backend(device)
     kernel = gpukernel_transfer(backend)
     kernel((grids, particles, weights, p) -> (@inline f(grids, particles, weights, (p,), ParticleAssembly{AtomicScatter}())),
-           sparse_lookup_view(grids), particles, weights; ndrange=length(particles))
+           grids, particles, weights; ndrange=length(particles))
 end
 
 # -- FEM and IGA --

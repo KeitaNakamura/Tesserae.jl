@@ -18,34 +18,28 @@ end
     @inbounds values[p] = source[p]
 end
 
-@testset "Kernel sparse lookup views" begin
+@testset "Sparse arrays as kernel arguments" begin
     for dim in 1:3
         mesh = CartesianMesh(Float32, 1f0, ntuple(_ -> (0f0, 6f0), dim)...)
         activity = falses(Tesserae.nblocks(mesh)); activity[begin] = true
         owner = gpu(Tesserae.SpIndices(mesh))
         update_sparsity!(owner, gpu(activity))
-        lookup = Tesserae.sparse_lookup_view(owner)
-        adapted = Metal.mtlconvert(lookup)
+        adapted = Metal.mtlconvert(owner)
         @test isbitstype(typeof(adapted))
         @test adapted.workspace === nothing
-        @test typeof(adapted) === typeof(Metal.mtlconvert(owner))
-        @test Tesserae.sparsity_tracker(owner).valid !== nothing
         reference = Tesserae.SpIndices(mesh)
         update_sparsity!(reference,activity)
         expected = map(Tesserae.isactive,reference)
         active = gpu(falses(size(mesh)))
         backend = Tesserae.get_backend(owner)
-        for input in (owner,lookup)
-            read_sparse_activity!(backend)(active,input;ndrange=length(input))
-            Metal.synchronize()
-            @test Array(cpu(active)) == expected
-        end
+        read_sparse_activity!(backend)(active, owner; ndrange=length(owner))
+        Metal.synchronize()
+        @test Array(cpu(active)) == expected
 
         source = SpArray{Float32}(undef,size(mesh))
         update_sparsity!(source,activity); fill!(source,3f0)
         device = gpu(source)
         values = gpu(zeros(Float32,size(mesh)))
-        # Exercise nested adaptation without the explicit launch-time lookup view.
         for input in (device,Tesserae.hybrid(device))
             @test isbitstype(typeof(Metal.mtlconvert(input)))
             read_sparse_values!(backend)(values,input;ndrange=length(input))
@@ -56,7 +50,7 @@ end
     end
 end
 
-@testset "Sparse lookup foreach and independent broadcasts" begin
+@testset "Sparse grid foreach and independent broadcasts" begin
     mesh = CartesianMesh(Float32, 1f0, (0f0,8f0), (0f0,8f0))
     grid = generate_grid(SpArray, @NamedTuple{x::Vec{2,Float32}, m::Float32, v::Vec{2,Float32}}, mesh)
     activity = falses(Tesserae.nblocks(mesh)); activity[1,1] = true
@@ -117,15 +111,11 @@ end
     kernel_view = Metal.mtlconvert(device)
     @test isbitstype(typeof(kernel_view))
     @test kernel_view.workspace === nothing
-    lookup = Tesserae.sparse_lookup_view(device)
-    @test typeof(kernel_view) === typeof(Metal.mtlconvert(lookup))
     expected = map(I -> Tesserae.isactive(source[I]),CartesianIndices(source))
     active = gpu(falses(size(source)))
-    for input in (device,lookup)
-        read_sparse_activity!(Tesserae.get_backend(device))(active,input;ndrange=length(input))
-        Metal.synchronize()
-        @test Array(cpu(active)) == expected
-    end
+    read_sparse_activity!(Tesserae.get_backend(device))(active, device; ndrange=length(device))
+    Metal.synchronize()
+    @test Array(cpu(active)) == expected
     update_sparsity!(source, falses(Tesserae.nblocks(source)))
     @test Tesserae.sparsity_tracker(device).valid[]
     new_positions = [Vec(12.5f0)]

@@ -150,8 +150,7 @@ function Adapt.adapt_structure(to, workspace::BlockSparsityWorkspace)
 end
 function Adapt.adapt_structure(to, A::SpIndices{dim, L}) where {dim, L}
     numbers = adapt(to, blocknumbering(A))
-    # Device views only perform lookups. Ordinary storage moves keep the host
-    # workspace; kernel conversion drops it as a whole, just like launch paths.
+    # Ordinary storage moves keep the workspace. Kernels only need the numbering.
     workspace = isbitstype(typeof(numbers)) ? nothing : adapt(to, sparsity_workspace(A))
     SpIndices{dim, L, typeof(numbers), typeof(workspace)}(A.dims, numbers, workspace)
 end

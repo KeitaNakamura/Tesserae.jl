@@ -70,16 +70,6 @@ end
 SpIndices(dims::Int...; kwargs...) = SpIndices(dims; kwargs...)
 SpIndices(mesh::CartesianMesh) = SpIndices(size(mesh); block_size_log2=Val(block_size_log2(mesh)))
 
-# Kernel lookups share numbering with the owner but carry none of its update
-# buffers or host policy. Ordinary Adapt conversions keep their owning state.
-sparse_lookup_view(x) = x
-function sparse_lookup_view(sp::SpIndices{dim,L}) where {dim,L}
-    sp.workspace === nothing && return sp
-    numbers = blocknumbering(sp)
-    SpIndices{dim,L,typeof(numbers),Nothing}(size(sp), numbers, nothing)
-end
-sparse_lookup_view(xs::Tuple) = map(sparse_lookup_view, xs)
-
 Base.size(sp::SpIndices) = sp.dims
 Base.IndexStyle(::Type{<: SpIndices}) = IndexCartesian()
 
