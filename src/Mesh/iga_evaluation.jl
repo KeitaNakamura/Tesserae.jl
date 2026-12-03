@@ -109,9 +109,14 @@ derivative calls.
 @inline function cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real) where {p}
     p == 0 && return (SVector(cox_de_boor_value(degree, knot_vector, span, ξ)), SVector(zero(ξ)))
     @boundscheck checkbounds(knot_vector, (span-p):(span+p+1))
-    knot_vector[span] ≤ ξ < knot_vector[span+1] || return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ)
+    a, b = knot_vector[span], knot_vector[span+1]
+    a ≤ ξ < b || return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ)
     T = promote_type(eltype(knot_vector), typeof(ξ))
     T <: AbstractFloat && isbitstype(T) || return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ)
+    # On a subnormal span the recurrence's division-first term can overflow.
+    if T <: Union{Float16,Float32,Float64} && T(b) - T(a) < floatmin(T)
+        return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ)
+    end
     values = MVector{p+1,T}(undef)
     left, right, lower = MVector{p,T}(undef), MVector{p,T}(undef), MVector{p,T}(undef)
     @inbounds bspline_span_values!(values, left, right, knot_vector, span, p, ξ, lower)

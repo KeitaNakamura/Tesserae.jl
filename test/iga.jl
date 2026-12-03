@@ -204,6 +204,14 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
             @test derivative ≈ Mat{3,1}(-2.0, 1.0, 1.0)
         end
 
+        @testset "small knot spans" begin
+            width = 1f-39
+            narrow_patch = IGAPatch((Quadratic(),), (Float32[0, 0, 0, width, 1, 1, 1],), collect(1:4))
+            narrow_values, narrow_gradients = Tesserae.iga_basis_values_and_gradients(narrow_patch, CartesianIndex(3), Vec(width / 2))
+            @test narrow_values ≈ Tesserae.SVector(0.25f0, 0.75f0, width / 4)
+            @test only(last(narrow_gradients)) ≈ 1f0
+        end
+
         @testset "invalid support indices" begin
             # The triangular recurrence needs fewer end knots than the full
             # requested support. Preserve the original BoundsError contract.
