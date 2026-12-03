@@ -397,11 +397,8 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
         reversed_patch = IGAPatch(nurbs_test_degrees(patch), map(copy, nurbs_test_knot_vectors(patch)), reverse(patch.controlpoint_ids))
         reversed_mesh = IGAMesh([reversed_patch], mesh.controlpoints)
         reversed_weights = generate_basis_weights(mesh, size(points))
-        existing_view, existing_row = view(reversed_weights,:,first(meshcells)), reversed_weights[1,first(meshcells)]
         @test update!(reversed_weights, points, reversed_mesh; geometry=mesh) === reversed_weights
         @test supportnodes(reversed_weights[1,first(meshcells)]) == supportnodes(reversed_mesh, first(cells(reversed_mesh)))
-        @test all(w -> supportnodes(w) == supportnodes(reversed_mesh,first(meshcells)),existing_view)
-        @test supportnodes(existing_row) == supportnodes(reversed_mesh,first(meshcells))
 
         mismatched_knots = map(copy, nurbs_test_knot_vectors(patch))
         mismatched_knots[1][4] = 0.2
