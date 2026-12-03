@@ -7,7 +7,6 @@ struct Order{n}
 end
 Order(n::Int) = Order{n}()
 _order_value(::Order{n}) where {n} = n
-_order_value(::Type{Order{n}}) where {n} = n
 
 struct Degree{n}
     Degree{n}() where {n} = new{n::Int}()

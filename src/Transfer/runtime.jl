@@ -28,25 +28,6 @@ end
 @inline particle_cartesian(storage, p::Integer) = (@_propagate_inbounds_meta; CartesianIndices(storage)[p])
 @inline particle_cartesian(storage, p::CartesianIndex) = p
 
-@generated function weight_columns(weights, ::Val{names}, p) where {names}
-    if weights <: BasisWeightArray && !all(n -> hasfield(fieldtype(weights, :vals), n), names)
-        return :(error("no such weight property among ", $(QuoteNode(names))))
-    end
-    views = [:(weight_prop_view(weights, Val($(QuoteNode(n))), p)) for n in names]
-    quote
-        @_propagate_inbounds_meta
-        NamedTuple{$names}(($(views...),))
-    end
-end
-
-@generated function weight_node_values(cols::NamedTuple{names}, ip) where {names}
-    values = [:(cols.$name[ip]) for name in names]
-    quote
-        @_propagate_inbounds_meta
-        NamedTuple{$names}(($(values...),))
-    end
-end
-
 # For an `SpGrid` the node index carries its storage slot as an `SpIndex`.
 @inline function transfer_nodeindex(grid::SpGrid, window, ip)
     @_propagate_inbounds_meta

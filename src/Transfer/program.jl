@@ -29,28 +29,11 @@ end
 
 # ---- weight references ----
 
-# Weight references resolve through per-particle columns rather than a
-# per-particle `BasisWeight`, whose live SubArray state spilled GPU registers.
-# Fused transfers and matrix assembly share these column views where possible.
-struct WeightColumnsBinding
-    names::Any
-    cols::Symbol
-    load::Bool
-end
-WeightColumnsBinding(names) = WeightColumnsBinding(Tuple(names), gensym(:wcols), true)
-WeightColumnsBinding(binding::WeightColumnsBinding; load::Bool) = WeightColumnsBinding(binding.names, binding.cols, load)
-
+# Bind per-particle views of the referenced properties outside the support loop.
+# A BasisWeight row keeps SubArray state live and costs GPU registers.
 struct TrailingIndexed
     parent::Any
-    trailing::Any   # particle index
-    names::Any      # referenced weight properties
-    cols::Any       # bound once per particle
-    vals::Any       # bound once per support node
-    loadcols::Bool
-end
-TrailingIndexed(parent, trailing) = TrailingIndexed(parent, trailing, nothing, nothing, nothing, false)
-function TrailingIndexed(parent, trailing, binding::WeightColumnsBinding)
-    TrailingIndexed(parent, trailing, binding.names, binding.cols, gensym(:wvals), binding.load)
+    trailing::Any
 end
 
 struct TransferScope
@@ -266,6 +249,15 @@ function interpolate_transfer_values(code, program::TransferProgram)
     Expr(:let, Expr(:block, bindings...), code)
 end
 
+function cache_reference!(bindings, rhs)
+    for binding in bindings
+        binding.args[2] == rhs && return binding.args[1]
+    end
+    name = gensym(:ref)
+    push!(bindings, :($name = $rhs))
+    name
+end
+
 function resolve_refs(expr, scope::TransferScope)
     MacroTools.postwalk(expr) do ex
         if @capture(ex, x_[i_]) && haskey(scope.bindings, i)
@@ -274,27 +266,18 @@ function resolve_refs(expr, scope::TransferScope)
                 if scope.replacements === nothing
                     return :($(parent.parent).$x[$i, $(parent.trailing)])
                 end
-                # `push_unique!` emits each binding once, so the referenced
-                # properties are loaded together at each node.
-                parent.loadcols && push_unique!(scope.replacements[parent.trailing],
-                             weight_columns_binding_expr(parent))
-                push_unique!(scope.replacements[i],
-                             :($(parent.vals) = Tesserae.weight_node_values($(parent.cols), $i)))
-                return :($(parent.vals).$x)
+                column_expr = :(Tesserae.weight_prop_view($(parent.parent), Val($(QuoteNode(x))), $(parent.trailing)))
+                column = cache_reference!(scope.replacements[parent.trailing], column_expr)
+                resolved = :($column[$i])
             else
                 resolved = :($parent.$x[$i])
-                sym = Symbol(resolved)
             end
             scope.replacements === nothing && return resolved
-            push_unique!(scope.replacements[i], :($sym = $resolved))
-            return sym
+            return cache_reference!(scope.replacements[i], resolved)
         end
         ex
     end
 end
-
-weight_columns_binding_expr(ti::TrailingIndexed) =
-    :($(ti.cols) = Tesserae.weight_columns($(ti.parent), Val($(ti.names)), $(ti.trailing)))
 
 function remove_indexing(expr)
     MacroTools.postwalk(expr) do ex

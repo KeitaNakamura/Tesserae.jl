@@ -489,12 +489,6 @@ end
     nothing
 end
 @inline supports_filtered_updates(::Any) = false
-@inline require_filtered_update_support(weights::BasisWeightArray, ::Integer) = require_filtered_update_support(basis(weights))
-@inline function require_filtered_update_support(weights::AbstractArray{<: BasisWeight}, n::Integer)
-    @inbounds for p in 1:n
-        require_filtered_update_support(basis(weights[p]))
-    end
-end
 
 @inline update_basis_values!(bw::BasisWeight, kernel::Kernel, pt, mesh::CartesianMesh) = update_basis_values_nodewise!(bw, kernel, pt, mesh)
 @inline function update_basis_values_nodewise!(bw::BasisWeight, kernel::Kernel, pt, mesh::CartesianMesh)
@@ -555,8 +549,8 @@ function update!(weights::AbstractArray{<: BasisWeight}, particles::StructArray,
     n = length(particles)
     @assert length(weights) ≥ n
     @assert size(mesh) == size(filter)
-    if !(filter isa Trues) && n != 0
-        require_filtered_update_support(weights, n)
+    if weights isa BasisWeightArray && !(filter isa Trues) && n != 0
+        require_filtered_update_support(basis(weights))
     end
 
     backend = get_backend(weights)

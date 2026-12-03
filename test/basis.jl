@@ -497,13 +497,6 @@ end # BasisWeight
         filter[first(Tesserae.supportnodes(BSpline(Quadratic()), x, mesh))] = false
         @test_throws ArgumentError update!(BasisWeight(BSpline(Quadratic()), mesh), x, mesh, filter)
 
-        mixed_weights = BasisWeight[
-            BasisWeight(WLS(BSpline(Quadratic())), mesh),
-            BasisWeight(BSpline(Quadratic()), mesh),
-        ]
-        mixed_particles = Tesserae.StructArray((x=[x, x],))
-        @test_throws ArgumentError update!(mixed_weights, mixed_particles, mesh, filter)
-
         empty_particles = Tesserae.StructArray((x=Vec{2,Float64}[],))
         empty_weights = generate_basis_weights(BSpline(Quadratic()), mesh, 0)
         @test update!(empty_weights, empty_particles, mesh, filter) === empty_weights
@@ -523,12 +516,13 @@ end # BasisWeight
             @test iszero(scalar.w[masked_local_index])
             @test iszero(scalar.∇w[masked_local_index])
 
-            weights = generate_basis_weights(basis, mesh, 1)
-            update!(weights, particles, mesh)
-            @test update!(weights, particles, mesh, filter) === weights
-            @test supportnodes(weights[1]) == supportnodes(scalar)
-            @test weights[1].w ≈ scalar.w
-            @test weights[1].∇w ≈ scalar.∇w
+            for weights in (generate_basis_weights(basis, mesh, 1), [BasisWeight(basis, mesh)])
+                update!(weights, particles, mesh)
+                @test update!(weights, particles, mesh, filter) === weights
+                @test supportnodes(weights[1]) == supportnodes(scalar)
+                @test weights[1].w ≈ scalar.w
+                @test weights[1].∇w ≈ scalar.∇w
+            end
         end
     end
 

@@ -11,6 +11,29 @@ G2P2G(f::F, device::AbstractDevice, schedule, grid, particles, weights, partitio
 
 G2P2G_halves(f::F, args...) where {F} = P2G_halves(f, args...)
 
+@inline function check_g2p2g_weights(weights, particles, partition, names)
+    isempty(particles) && return
+    weights isa BasisWeightArray && return check_g2p2g_weight_names(propertynames(weights), names)
+    vals = fieldtype(eltype(weights), :vals)
+    isconcretetype(vals) && return check_g2p2g_weight_names(fieldnames(vals), names)
+
+    indices = if partition === nothing
+        eachindex(particles)
+    else
+        (p for group in threadsafe_groups(partition) for region in group
+           for p in particle_indices(partition, particles, region))
+    end
+    for p in indices
+        check_g2p2g_weight_names(propertynames(weights[p]), names)
+    end
+end
+
+@inline function check_g2p2g_weight_names(available, names)
+    for name in names
+        name in available || throw(ArgumentError("@G2P2G: weights do not store `$name`"))
+    end
+end
+
 """
     @G2P2G grid=>i particles=>p weights=>ip [partition] begin
         equations...
@@ -91,48 +114,30 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     check_nosum_refs("@G2P2G", stages.p2g_nosum, i, p, ip)
     check_unique_sum_targets("@G2P2G", stages.g2p_sum)
 
-    code = quote
-        Tesserae.check_transfer_arguments("@G2P2G", $grid, $particles, $weights, $partition)
-    end
+    particle_equations = vcat(stages.g2p_sum, stages.g2p_nosum, stages.p2g_sum)
+    weight_names = collect_transfer_refs(particle_equations, ip)
+    @gensym transfer_partition
+    weight_check = isempty(weight_names) ? nothing :
+        :(Tesserae.check_g2p2g_weights($weights, $particles, $transfer_partition, $(QuoteNode(Tuple(weight_names)))))
     body = Expr(:block)
     binding = SupportWindowBinding()
-    # Both halves reuse the same per-particle weight columns.
-    colsbinding = WeightColumnsBinding(union(
-        collect_transfer_refs(stages.g2p_sum, ip),
-        collect_transfer_refs(stages.p2g_sum, ip)))
-
-    g2p_has_weight_refs = !isempty(collect_transfer_refs(stages.g2p_sum, ip))
-    p2g_has_weight_refs = !isempty(collect_transfer_refs(stages.p2g_sum, ip))
     if !isempty(stages.g2p_sum) || !isempty(stages.g2p_nosum)
-        preload_cols = !isempty(stages.g2p_sum) && !g2p_has_weight_refs && p2g_has_weight_refs
-        expr = G2P_sum_expr((grid,i), (particles,p), (weights,ip), stages.g2p_sum, stages.g2p_nosum, binding, colsbinding; preload_cols)
-        body = quote
-            $body
-            $expr
-        end
+        expr = G2P_sum_expr((grid,i), (particles,p), (weights,ip), stages.g2p_sum, stages.g2p_nosum, binding)
+        push!(body.args, expr)
     end
 
     zeroed = Expr(:tuple)
     if !isempty(stages.p2g_sum)
-        # `G2P_sum_expr` binds the window only when it has `@∑` equations, and
-        # then always holds the columns binding -- preloaded when its own
-        # equations reference no weight property -- so this half loads only when
-        # the G2P `@∑` half is absent.
         p2g_binding = isempty(stages.g2p_sum) ? binding : SupportWindowBinding(binding; load=false)
-        p2g_cols = isempty(stages.g2p_sum) ? colsbinding : WeightColumnsBinding(colsbinding; load=false)
-        zeroed, expr = P2G_sum_expr((grid,i), (particles,p), (weights,ip), stages.p2g_sum, p2g_binding, p2g_cols)
-        body = quote
-            $body
-            $expr
-        end
+        zeroed, expr = P2G_sum_expr((grid,i), (particles,p), (weights,ip), stages.p2g_sum, p2g_binding)
+        push!(body.args, expr)
     end
 
     if !DEBUG
         body = :(@inbounds $body)
     end
-    particle_equations = vcat(collect(stages.g2p_sum), collect(stages.g2p_nosum), collect(stages.p2g_sum))
     args = [:(($grid, $particles, $weights, $p) -> $body), :(Tesserae.get_device($grid)), :(Val($schedule)),
-            narrowed_grid_expr(grid, particle_equations, i), particles, weights, partition, zeroed]
+            narrowed_grid_expr(grid, particle_equations, i), particles, weights, transfer_partition, zeroed]
     bind = nothing
     if !isempty(stages.p2g_nosum)
         @gensym nodebody nodegrid
@@ -141,11 +146,13 @@ function G2P2G_expr(schedule::QuoteNode, (grid,i), (particles,p), (weights,ip), 
     end
     call = isempty(stages.p2g_nosum) ? :(Tesserae.G2P2G($(args...))) : :(Tesserae.G2P2G_halves($(args...)))
     code = quote
-        $code
-        $bind
-        $call
+        let $transfer_partition = $partition
+            Tesserae.check_transfer_arguments("@G2P2G", $grid, $particles, $weights, $transfer_partition)
+            $weight_check
+            $bind
+            $call
+        end
     end
-
     code = interpolate_transfer_values(code, program)
     esc(prettify(code; lines=true, alias=false))
 end
