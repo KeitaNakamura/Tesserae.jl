@@ -1,14 +1,15 @@
-# Algorithm A2.2: one triangular recurrence evaluates every active B-spline on
-# a span. Callers own their dynamic or static workspace and endpoint convention.
-@inline function bspline_span_values!(values, left, right, knots, span, p, ξ, lower=nothing)
+# Algorithm A2.2. Callers own their workspaces and endpoint convention.
+@inline function bspline_span_values!(values, left, right, knots, span, p, ξ)
     @boundscheck checkbounds(knots, (span-p+1):(span+p))
     values[1] = one(eltype(values))
-    @inbounds for j in 1:p
-        if lower !== nothing && j == p
-            for r in 1:p
-                lower[r] = values[r]
-            end
-        end
+    for j in 1:p
+        bspline_span_step!(values, left, right, knots, span, j, ξ)
+    end
+    values
+end
+
+@inline function bspline_span_step!(values, left, right, knots, span, j, ξ)
+    @inbounds begin
         left[j] = ξ - knots[span+1-j]
         right[j] = knots[span+j] - ξ
         saved = zero(eltype(values))

@@ -65,44 +65,13 @@ end
     rational_basis_values_and_gradients(N, dN, weights[indices])
 
 """
-    cox_de_boor_values(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real)
-
-Evaluate the active 1D B-spline basis functions on a knot span with the
-Cox-de Boor recursion.
-
-`span` is the knot-span index for `knot_vector[span] ≤ ξ < knot_vector[span+1]`.
-For degree `p`, the returned `SVector{p+1}` is ordered by basis index
-`span-p:span`. Repeated knots are valid; zero-denominator recursive terms
-contribute zero.
-"""
-@inline function cox_de_boor_values(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real) where {p}
-    p == 0 && return SVector(cox_de_boor_value(degree, knot_vector, span, ξ))
-    @boundscheck checkbounds(knot_vector, (span-p):(span+p+1))
-    knot_vector[span] ≤ ξ < knot_vector[span+1] || return recursive_cox_de_boor_values(degree, knot_vector, span, ξ)
-    T = promote_type(eltype(knot_vector), typeof(ξ))
-    # Static mutable workspaces require isbits elements. Keep the scalar
-    # recursion for other arithmetic, including BigFloat and abstract storage.
-    T <: AbstractFloat && isbitstype(T) || return recursive_cox_de_boor_values(degree, knot_vector, span, ξ)
-    values = MVector{p+1,T}(undef)
-    left, right = MVector{p,T}(undef), MVector{p,T}(undef)
-    @inbounds bspline_span_values!(values, left, right, knot_vector, span, p, ξ)
-    SVector(values)
-end
-
-# Retain scalar recursion for queries outside the requested span, including the
-# half-open right endpoint; NURBS deliberately includes its clamped endpoint.
-@inline function recursive_cox_de_boor_values(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real) where {p}
-    SVector(ntuple(a -> cox_de_boor_value(degree, knot_vector, span-p+a-1, ξ), Val(p+1)))
-end
-
-"""
     cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real)
 
 Evaluate the active 1D B-spline basis functions and their derivatives on a
 knot span.
 
-The returned `(N, dN)` uses the same basis-index ordering as
-`cox_de_boor_values`. For `p ≥ 1`, the degree `p-1` values are shared between
+The returned `(N, dN)` follows the basis-index ordering `span-p:span`.
+For `p ≥ 1`, the degree `p-1` values are shared between
 `N` and `dN`, avoiding the repeated recursive work of separate value and
 derivative calls.
 """
@@ -118,16 +87,18 @@ derivative calls.
         return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ)
     end
     values = MVector{p+1,T}(undef)
-    left, right, lower = MVector{p,T}(undef), MVector{p,T}(undef), MVector{p,T}(undef)
-    @inbounds bspline_span_values!(values, left, right, knot_vector, span, p, ξ, lower)
+    left, right = MVector{p,T}(undef), MVector{p,T}(undef)
+    # Differentiate with the degree-(p-1) values before overwriting them.
+    @inbounds bspline_span_values!(values, left, right, knot_vector, span, p-1, ξ)
     derivatives = ntuple(Val(p+1)) do a
         @inbounds begin
-            l = a == 1 ? zero(T) : lower[a-1]
-            r = a == p+1 ? zero(T) : lower[a]
+            l = a == 1 ? zero(T) : values[a-1]
+            r = a == p+1 ? zero(T) : values[a]
             _cox_de_boor_term(p, knot_vector[span+a-1] - knot_vector[span-p+a-1], l) -
                 _cox_de_boor_term(p, knot_vector[span+a] - knot_vector[span-p+a], r)
         end
     end
+    bspline_span_step!(values, left, right, knot_vector, span, p, ξ)
     SVector(values), SVector(derivatives)
 end
 

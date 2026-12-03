@@ -166,9 +166,8 @@ function active_basis(axis::BSplineAxis{T}, ξ::Real) where {T}
     p = axis.degree
     span = knot_span(axis, ξ)
     indices = (span-p):span
-    values = zeros(T, p+1)
-    values[1] = one(T)
-    p == 0 && return indices, values
+    p == 0 && return indices, T[one(T)]
+    values = Vector{T}(undef, p+1)
 
     u = T(ξ)
     left = Vector{T}(undef, p)

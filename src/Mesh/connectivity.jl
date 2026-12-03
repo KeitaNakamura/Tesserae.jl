@@ -9,7 +9,7 @@ function compact_node_numbering!(numbering::AbstractArray{Int}, active=numbering
     end
     # BitArray can enumerate its set bits without a temporary predicate array.
     indices = active isa AbstractArray{Bool} ? findall(active) : findall(!iszero, numbering)
-    indices, numbering
+    indices
 end
 
 function collect_supportnodes(supports)

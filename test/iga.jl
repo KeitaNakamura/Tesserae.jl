@@ -170,15 +170,15 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
         x = ξ[1]
 
         # Active 1D B-splines form a partition of unity on the span.
-        @test sum(Tesserae.cox_de_boor_values(Quadratic(), knot_vector, span[1], x)) ≈ 1
-        @test sum(cox_de_boor_derivatives(Quadratic(), knot_vector, span[1], x)) ≈ 0
+        span_values, span_derivatives = @inferred Tesserae.cox_de_boor_values_and_derivatives(Quadratic(), knot_vector, span[1], x)
+        @test sum(span_values) ≈ 1
+        @test sum(span_derivatives) ≈ 0
 
         # Degree-zero B-splines have one active value and zero derivative.
         for T in (Float32,Float64,BigFloat,Rational{Int}), u in (-1,0,1//2,1,2)
             ξ0 = T(u)
             N0, dN0 = @inferred Tesserae.cox_de_boor_values_and_derivatives(Constant(),T[0,1],1,ξ0)
             @test N0 == Tesserae.SVector(T(0 <= u < 1))
-            @test N0 == Tesserae.cox_de_boor_values(Constant(),T[0,1],1,ξ0)
             @test dN0 == Tesserae.SVector(zero(T))
             @test eltype(N0) === eltype(dN0) === T
         end
@@ -193,14 +193,13 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
                     ([0,0,0,2,4,4,4], 1, Float64),
                     (Float32[0,0,0,0.5,1,1,1], 0.25, Float64),
                 )
-                values = Tesserae.cox_de_boor_values(Quadratic(), kv, 3, u)
                 N, dN = Tesserae.cox_de_boor_values_and_derivatives(Quadratic(), kv, 3, u)
-                @test values == N == Tesserae.SVector(1//4, 5//8, 1//8)
+                @test N == Tesserae.SVector(1//4, 5//8, 1//8)
                 @test dN == Tesserae.SVector(-1.0, 0.5, 0.5) / (kv[4] - kv[3])
-                @test eltype(values) === eltype(N) === eltype(dN) === T
+                @test eltype(N) === eltype(dN) === T
             end
             kv = [0.0,0.0,0.0,0.5,1.0,1.0,1.0]
-            derivative = gradient(u -> Vec(Tuple(Tesserae.cox_de_boor_values(Quadratic(), kv, 3, only(u)))), Vec(0.25))
+            derivative = gradient(u -> Vec(Tuple(first(Tesserae.cox_de_boor_values_and_derivatives(Quadratic(), kv, 3, only(u))))), Vec(0.25))
             @test derivative ≈ Mat{3,1}(-2.0, 1.0, 1.0)
         end
 
@@ -218,18 +217,14 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
             kv = collect(0.0:5.0)
             for sp in (1, 2, 4, 5)
                 u = sp - 0.5
-                @test_throws BoundsError Tesserae.cox_de_boor_values(Quadratic(), kv, sp, u)
                 @test_throws BoundsError Tesserae.cox_de_boor_values_and_derivatives(Quadratic(), kv, sp, u)
             end
         end
 
-        N, dN = @inferred Tesserae.cox_de_boor_values_and_derivatives(Quadratic(), knot_vector, span[1], x)
-        @test N ≈ Tesserae.cox_de_boor_values(Quadratic(), knot_vector, span[1], x)
-        @test dN ≈ cox_de_boor_derivatives(Quadratic(), knot_vector, span[1], x)
+        @test span_derivatives ≈ cox_de_boor_derivatives(Quadratic(), knot_vector, span[1], x)
 
         cubic_knot_vector = [0.0,0.0,0.0,0.0,0.25,0.5,0.75,1.0,1.0,1.0,1.0]
         N3, dN3 = @inferred Tesserae.cox_de_boor_values_and_derivatives(Cubic(), cubic_knot_vector, 5, 0.375)
-        @test N3 ≈ Tesserae.cox_de_boor_values(Cubic(), cubic_knot_vector, 5, 0.375)
         @test dN3 ≈ cox_de_boor_derivatives(Cubic(), cubic_knot_vector, 5, 0.375)
 
         @testset "nonuniform spans and repeated knots" begin
@@ -255,7 +250,7 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
             end
         end
 
-        # `cox_de_boor_values` evaluates the half-open span `knots[span] ≤ ξ <
+        # IGA evaluates the half-open span `knots[span] ≤ ξ <
         # knots[span+1]`, so it vanishes at the closed upper end of the domain.
         # `NURBS.active_basis` clamps the span instead and keeps the partition of
         # unity there. Both are intended; they agree everywhere inside.
@@ -267,13 +262,13 @@ nurbs_test_knot_vectors(patch::IGAPatch) = patch.knot_vectors
                 for u in (0.125, 0.5, 0.875)
                     sp = Tesserae.NURBS.knot_span(axis, u)
                     _, active = Tesserae.NURBS.active_basis(axis, u)
-                    @test active ≈ collect(Tesserae.cox_de_boor_values(degree, kv, sp, u))
+                    @test active ≈ collect(first(Tesserae.cox_de_boor_values_and_derivatives(degree, kv, sp, u)))
                     @test sum(active) ≈ 1
                 end
                 sp_end = Tesserae.NURBS.knot_span(axis, 1.0)
                 _, active_end = Tesserae.NURBS.active_basis(axis, 1.0)
                 @test sum(active_end) ≈ 1
-                @test all(iszero, Tesserae.cox_de_boor_values(degree, kv, sp_end, 1.0))
+                @test all(iszero, first(Tesserae.cox_de_boor_values_and_derivatives(degree, kv, sp_end, 1.0)))
             end
         end
     end

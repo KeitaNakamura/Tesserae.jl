@@ -68,21 +68,25 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
     mesh′ = adapt_mesh(get_order(shape), mesh)
 
     cellranges = _cellnodes_ranges(get_order(shape), size(mesh).-1)
-    dims = (length(_cellnodes_connectivities(shape, first(cellranges))), length(cellranges))
-    connectivities = Matrix{SVector{nlocalnodes(shape), Int}}(undef, dims)
+    linear = LinearIndices(mesh′)
+    firstcell = first(cellranges)
+    reference_node = linear[first(firstcell)]
+    # The grid strides are fixed, so every cell reuses these linear offsets.
+    offsets = map(_cellnodes_connectivities(shape, firstcell)) do conn
+        map(node -> linear[node] - reference_node, conn)
+    end
+    connectivities = Matrix{SVector{nlocalnodes(shape), Int}}(undef, length(offsets), length(cellranges))
+    nodeindices = zeros(Int, size(mesh′)) # handle Serendipity cell
     @inbounds for (j, range) in enumerate(cellranges)
-        conns = _cellnodes_connectivities(shape, range)
-        for (i, conn) in enumerate(conns)
-            inds = LinearIndices(mesh′)[conn]
-            connectivities[i,j] = inds
+        firstnode = linear[first(range)]
+        for (i, offset) in enumerate(offsets)
+            conn = firstnode .+ offset
+            connectivities[i,j] = conn
+            nodeindices[conn] .= 1
         end
     end
 
-    nodeindices = zeros(Int, size(mesh′)) # handle Serendipity cell
-    @inbounds for conn in connectivities
-        nodeindices[conn] .= 1
-    end
-    usednodes, nodeindices = compact_node_numbering!(nodeindices)
+    usednodes = compact_node_numbering!(nodeindices)
 
     @inbounds for (i, conn) in enumerate(connectivities)
         connectivities[i] = nodeindices[conn]
@@ -92,17 +96,14 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
 end
 # An order-`n` cell spans `n` intervals, so its nodes are `n(I-1)+1` to `nI+1`.
 _cellnodes_ranges(::Order{n}, cellsize::Dims) where {n} = maparray(I -> (n*I-(n-1)*oneunit(I)):(n*I+oneunit(I)), CartesianIndices(cellsize))
-@generated function _cellnodes_connectivities(shape::S, CI::CartesianIndices{dim}) where {dim, S<:Union{Line2,Line3,Line4,Quad4,Quad8,Quad9,Hex8,Hex20,Hex27}}
-    get_dimension(S()) == dim || return :(throw(MethodError(_cellnodes_connectivities, (shape, CI))))
-    order = _order_value(get_order(S()))
-    entries = map(localnodes(S())) do node
+@inline function _cellnodes_connectivities(shape::S, CI::CartesianIndices{dim}) where {dim, S<:Union{Line2,Line3,Line4,Quad4,Quad8,Quad9,Hex8,Hex20,Hex27}}
+    get_dimension(shape) == dim || throw(MethodError(_cellnodes_connectivities, (shape, CI)))
+    order = _order_value(get_order(shape))
+    entries = map(localnodes(shape)) do node
         indices = map(x -> round(Int, (x+1)*order/2)+1, Tuple(node))
-        :(CI[$(indices...)])
+        @inbounds CI[indices...]
     end
-    quote
-        @_inline_meta
-        @inbounds (SVector($(entries...)),)
-    end
+    (entries,)
 end
 @inline _cellnodes_connectivities(::Tri3,  CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[2,1], CI[1,2]), SVector(CI[2,2], CI[1,2], CI[2,1]))
 @inline _cellnodes_connectivities(::Tri6,  CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[3,1], CI[1,3], CI[2,1], CI[1,2], CI[2,2]), SVector(CI[3,3], CI[1,3], CI[3,1], CI[2,3], CI[3,2], CI[2,2]))
@@ -271,7 +272,8 @@ function _prepare_field_meshes(meshes, order)
     all(isempty, unmatched) || throw(ArgumentError("each lower-dimensional geometry cell must be a subentity of a maximum-dimensional geometry cell"))
 
     # Dense numbering avoids unused grid entries; the view keeps field coordinates shared with the geometry.
-    nodeindices, nodemap = compact_node_numbering!(zeros(Int, length(geometry_nodes)), active)
+    nodemap = zeros(Int, length(geometry_nodes))
+    nodeindices = compact_node_numbering!(nodemap, active)
     view(geometry_nodes, nodeindices), nodemap
 end
 
