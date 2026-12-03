@@ -20,15 +20,16 @@ end
 
 Base.show(io::IO, x::SpIndex) = print(io, "SpIndex(", x.index, ", ", ifelse(isactive(x), x.spindex, CDot()), ")")
 
-struct ParticleBlockTracker{B <: AbstractArray{Int}, C <: AbstractArray{Int32}}
-    blockids::B  # block id currently recorded for each particle
-    counts::C    # number of particles currently recorded in each block
+mutable struct ParticleBlockTracker{B <: AbstractArray{Int}, C <: AbstractArray{Int32}}
+    const blockids::B  # block id currently recorded for each particle
+    const counts::C    # number of particles currently recorded in each block
+    valid::Bool # host policy; kernels carry no workspace
 end
 
 function ParticleBlockTracker(blocknumbering::AbstractArray)
     blockids = similar(vec(blocknumbering), Int, 0)
     counts = fillzero!(similar(blocknumbering, Int32))
-    ParticleBlockTracker(blockids, counts)
+    ParticleBlockTracker(blockids, counts, false)
 end
 
 # Owned by `SpIndices`, so particle-driven sparsity updates reuse storage
@@ -54,7 +55,7 @@ end
 
 # Block sparsity is stored as a dense array over block coordinates.
 # Zero means inactive; positive values are compact blocknumbers for SpArray.data.
-struct SpIndices{dim, L, B <: AbstractArray{Int, dim}, W <: BlockSparsityWorkspace} <: AbstractArray{SpIndex{CartesianIndex{dim}}, dim}
+struct SpIndices{dim, L, B <: AbstractArray{Int, dim}, W <: Union{BlockSparsityWorkspace,Nothing}} <: AbstractArray{SpIndex{CartesianIndex{dim}}, dim}
     dims::Dims{dim}
     blocknumbering::B
     workspace::W

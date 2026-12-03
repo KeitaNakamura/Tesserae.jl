@@ -60,7 +60,6 @@ flatten(A::SpArray{T}) where {T <: Tensor} = flatten(get_data(A))
 get_spinds(A::HybridArray{<:Any, <:Any, <:SpArray}) = get_spinds(parent(A))
 get_data(A::HybridArray{<:Any, <:Any, <:SpArray}) = get_data(parent(A))
 
-
 hybrid(A::AbstractArray{T}) where {T} = HybridArray(A, flatten(A), get_device(A))
 hybrid(A::StructArray) = StructArray(map(hybrid, StructArrays.components(A)))
 hybrid(mesh::AbstractMesh) = mesh
