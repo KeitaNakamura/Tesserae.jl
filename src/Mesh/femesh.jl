@@ -297,6 +297,15 @@ function _match_field_subentities!(unmatched, shape::Shape, indices)
     end
 end
 
+function collect_supportnodes(supports)
+    nodes = Int[]
+    sizehint!(nodes, sum(length, supports; init=0))
+    for indices in supports
+        append!(nodes, indices)
+    end
+    unique!(sort!(nodes))
+end
+
 function _refresh_supportnodes!(mesh::FEMesh)
     empty!(supportnodes(mesh))
     append!(supportnodes(mesh), collect_supportnodes(cellsupports(mesh)))
