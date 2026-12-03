@@ -79,11 +79,9 @@ derivative calls.
     p == 0 && return SVector(cox_de_boor_value(degree, knot_vector, span, ξ)), k == 0 ? nothing : SVector(zero(ξ))
     @boundscheck checkbounds(knot_vector, (span-p):(span+p+1))
     a, b = knot_vector[span], knot_vector[span+1]
-    a ≤ ξ < b || return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ, order)
     T = promote_type(eltype(knot_vector), typeof(ξ))
-    T <: AbstractFloat && isbitstype(T) || return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ, order)
-    # On a subnormal span the recurrence's division-first term can overflow.
-    if T <: Union{Float16,Float32,Float64} && T(b) - T(a) < floatmin(T)
+    # The division-first recurrence can overflow on a subnormal span.
+    if !(a ≤ ξ < b && T <: Union{Float32, Float64}) || T(b) - T(a) < floatmin(T)
         return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ, order)
     end
     values = MVector{p+1,T}(undef)
