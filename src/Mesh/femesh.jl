@@ -86,13 +86,20 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
         end
     end
 
-    usednodes = compact_node_numbering!(nodeindices)
+    nodecount = 0
+    @inbounds for i in eachindex(nodeindices)
+        if !iszero(nodeindices[i])
+            nodecount += 1
+            nodeindices[i] = nodecount
+        end
+    end
 
     @inbounds for (i, conn) in enumerate(connectivities)
         connectivities[i] = nodeindices[conn]
     end
 
-    FEMesh(shape, mesh′[usednodes], vec(connectivities))
+    nodes = mesh′[findall(!iszero, nodeindices)]
+    FEMesh(shape, nodes, vec(connectivities), collect(1:nodecount))
 end
 # An order-`n` cell spans `n` intervals, so its nodes are `n(I-1)+1` to `nI+1`.
 _cellnodes_ranges(::Order{n}, cellsize::Dims) where {n} = maparray(I -> (n*I-(n-1)*oneunit(I)):(n*I+oneunit(I)), CartesianIndices(cellsize))
@@ -271,8 +278,9 @@ function _prepare_field_meshes(meshes, order)
     all(isempty, unmatched) || throw(ArgumentError("each lower-dimensional geometry cell must be a subentity of a maximum-dimensional geometry cell"))
 
     # Dense numbering avoids unused grid entries; the view keeps field coordinates shared with the geometry.
+    nodeindices = findall(active)
     nodemap = zeros(Int, length(geometry_nodes))
-    nodeindices = compact_node_numbering!(nodemap, active)
+    nodemap[nodeindices] .= eachindex(nodeindices)
     view(geometry_nodes, nodeindices), nodemap
 end
 
