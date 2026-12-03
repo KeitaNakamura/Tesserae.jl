@@ -219,6 +219,6 @@ end
 function cell_point(mesh::IGAMesh, cell, qpt)
     patch = patches(mesh, cell.patch)
     indices = supportnodes(mesh, cell)
-    R, _ = iga_span_basis(patch, cell.span, qpt, mesh.weights, indices)
+    R, _ = iga_span_basis(patch, cell.span, qpt, mesh.weights, indices, Order(0))
     sum(R .* mesh[indices])
 end
