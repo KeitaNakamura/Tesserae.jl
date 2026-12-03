@@ -20,16 +20,16 @@ end
 
 Base.show(io::IO, x::SpIndex) = print(io, "SpIndex(", x.index, ", ", ifelse(isactive(x), x.spindex, CDot()), ")")
 
-struct ParticleBlockTracker{B <: AbstractArray{Int}, C <: AbstractArray{Int32}}
-    blockids::B  # block id currently recorded for each particle
-    counts::C    # number of particles currently recorded in each block
-    valid::Base.RefValue{Bool} # host policy; kernels carry no workspace
+mutable struct ParticleBlockTracker{B <: AbstractArray{Int}, C <: AbstractArray{Int32}}
+    const blockids::B  # block id currently recorded for each particle
+    const counts::C    # number of particles currently recorded in each block
+    valid::Bool # host policy; kernels carry no workspace
 end
 
 function ParticleBlockTracker(blocknumbering::AbstractArray)
     blockids = similar(vec(blocknumbering), Int, 0)
     counts = fillzero!(similar(blocknumbering, Int32))
-    ParticleBlockTracker(blockids, counts, Ref(false))
+    ParticleBlockTracker(blockids, counts, false)
 end
 
 # Owned by `SpIndices`, so particle-driven sparsity updates reuse storage

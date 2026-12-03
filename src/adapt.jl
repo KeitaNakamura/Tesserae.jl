@@ -137,12 +137,8 @@ end
 
 function Adapt.adapt_structure(to, tracker::ParticleBlockTracker)
     blockids, counts = adapt(to, tracker.blockids), adapt(to, tracker.counts)
-    valid = if blockids === tracker.blockids && counts === tracker.counts
-        tracker.valid # shared storage must also share its validity flag
-    else
-        Ref(tracker.valid[])
-    end
-    ParticleBlockTracker(blockids, counts, valid)
+    blockids === tracker.blockids && counts === tracker.counts && return tracker
+    ParticleBlockTracker(blockids, counts, tracker.valid)
 end
 function Adapt.adapt_structure(to, workspace::BlockSparsityWorkspace)
     BlockSparsityWorkspace(adapt(to, workspace.occupied), adapt(to, workspace.active), adapt(to, workspace.tracker),

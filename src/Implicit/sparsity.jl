@@ -117,9 +117,10 @@ function _append_sparse_pattern!(I, J, row_offset, col_offset, basis::Basis, mes
     mesh_size = size(mesh)
     node_ids = LinearIndices(mesh_size)
     mesh_nodes = CartesianIndices(mesh_size)
+    radius = support_width(basis) - 1
     for row_node in mesh_nodes
         row_dofs = node_dofs(node_ids[row_node], row_ndofs)
-        for col_node in cartesian_neighbor_nodes(row_node, mesh_size, support_width(basis) - 1)
+        for col_node in cartesian_neighbor_nodes(row_node, mesh_size, radius)
             col_dofs = node_dofs(node_ids[col_node], col_ndofs)
             append_dofs!(I, J, row_dofs, col_dofs, row_offset, col_offset)
         end

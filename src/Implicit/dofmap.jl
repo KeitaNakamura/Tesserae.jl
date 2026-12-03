@@ -88,7 +88,7 @@ function DofMap(mask::AbstractArray{Bool})
     DofMap(mask, I, J)
 end
 
-DofMap(mask::AbstractArray{<: Vec{<: Any, Bool}}) = DofMap(dof_components(mask))
+DofMap(mask::AbstractArray{<: Vec{<: Any, Bool}}) = DofMap(scalar_components(mask))
 
 function BlockDofMap(masks::Tuple{Vararg{AbstractArray{Bool}}})
     isempty(masks) && throw(ArgumentError("at least one block mask is required"))
@@ -117,10 +117,8 @@ dofmap(masks::Tuple{Vararg{AbstractArray{Bool}}}) = BlockDofMap(masks)
 
 # ---- indexing ----
 
-dof_components(A::AbstractArray{<:Vec}) = scalar_components(A)
-
 function (dofmap::DofMap)(A::AbstractArray{<: Vec})
-    A′ = dof_components(A)
+    A′ = scalar_components(A)
     @boundscheck checkbounds(A′, dofmap.indices)
     @inbounds view(A′, dofmap.indices)
 end

@@ -8,7 +8,7 @@ Tesserae.support_width(b::IntegerWidthBasis) = b.width
         A = fill(ones(Vec{dim,T}), 3, 4)
         for values in (A, @view A[2:3, :])
             flat = Tesserae.flatten(values)
-            components = Tesserae.dof_components(values)
+            components = Tesserae.scalar_components(values)
             @test size(flat) == size(components) == (dim, size(values)...)
             @test flat == components
             components[1, 1, 1] = 7
@@ -18,7 +18,7 @@ Tesserae.support_width(b::IntegerWidthBasis) = b.width
         grid = generate_grid(SpArray, @NamedTuple{x::Vec{2,Float64}, u::Vec{dim,T}}, mesh)
         update_sparsity!(grid, [Vec(2.0, 2.0)])
         flat = Tesserae.flatten(grid.u)
-        components = Tesserae.dof_components(grid.u)
+        components = Tesserae.scalar_components(grid.u)
         @test size(flat) == (dim, length(Tesserae.get_data(grid.u)))
         @test size(components) == (dim, size(mesh)...)
         components[1, 3, 3] = 9

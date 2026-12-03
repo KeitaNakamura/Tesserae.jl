@@ -337,10 +337,11 @@ function P2G_Matrix_expr(schedule::QuoteNode, ((grid_i,grid_j),(i,j)), (particle
         body = :(@inbounds $body)
     end
 
+    check_columns = shared_weights ? nothing : :($check_transfer_arguments("@P2G_Matrix", $grid_j, $particles, $weights_j, $partition))
     body = quote
         let
             $check_transfer_arguments("@P2G_Matrix", $grid_i, $particles, $weights_i, $partition)
-            $check_transfer_arguments("@P2G_Matrix", $grid_j, $particles, $weights_j, $partition)
+            $check_columns
             $(map(t -> t.init, targets)...)
             $fillzero_matrix_targets
             Tesserae.P2G_Matrix((($grid_i′,$grid_j′), $particles, ($weights_i′,$weights_j′), $particle_indices, $matrix_assembly) -> $body,

@@ -106,8 +106,8 @@ end
     source = Tesserae.SpIndices(mesh)
     update_sparsity!(source, positions, mesh)
     device = Tesserae.Adapt.adapt(MtlArray, source)
-    @test Tesserae.sparsity_tracker(device).valid !== Tesserae.sparsity_tracker(source).valid
-    @test Tesserae.sparsity_tracker(device).valid[]
+    @test Tesserae.sparsity_tracker(device) !== Tesserae.sparsity_tracker(source)
+    @test Tesserae.sparsity_tracker(device).valid
     kernel_view = Metal.mtlconvert(device)
     @test isbitstype(typeof(kernel_view))
     @test kernel_view.workspace === nothing
@@ -117,14 +117,14 @@ end
     Metal.synchronize()
     @test Array(cpu(active)) == expected
     update_sparsity!(source, falses(Tesserae.nblocks(source)))
-    @test Tesserae.sparsity_tracker(device).valid[]
+    @test Tesserae.sparsity_tracker(device).valid
     new_positions = [Vec(12.5f0)]
     update_sparsity!(device, gpu(new_positions), gpu(mesh))
     reference = Tesserae.SpIndices(mesh)
     update_sparsity!(reference, new_positions, mesh)
     @test cpu(Tesserae.blocknumbering(device)) == Tesserae.blocknumbering(reference)
     host = Tesserae.Adapt.adapt(Array, device)
-    @test Tesserae.sparsity_tracker(host).valid !== Tesserae.sparsity_tracker(device).valid
+    @test Tesserae.sparsity_tracker(host) !== Tesserae.sparsity_tracker(device)
     update_sparsity!(host, positions, mesh)
     update_sparsity!(reference, positions, mesh)
     @test Tesserae.blocknumbering(host) == Tesserae.blocknumbering(reference)

@@ -22,7 +22,7 @@ function update_sparsity!(sp::SpIndices, activity::AbstractArray)
     _check_same_backend("block activity", activity, backend)
     n = _number_blocks!(sp, activity, backend)
     # Explicit activity bypasses particle positions, so the tracker must be rebuilt.
-    sparsity_tracker(sp).valid[] = false
+    sparsity_tracker(sp).valid = false
     n
 end
 
@@ -92,11 +92,11 @@ end
 # when the particle count changes.
 function _reset_particle_block_tracker!(spinds::SpIndices, nparticles::Integer)
     tracker = sparsity_tracker(spinds)
-    tracker.valid[] && length(tracker.blockids) == nparticles && return false
+    tracker.valid && length(tracker.blockids) == nparticles && return false
     resize_fillzero!(tracker.blockids, nparticles)
     fillzero!(tracker.counts)
     fillzero!(occupied_blocks(spinds))
-    tracker.valid[] = true
+    tracker.valid = true
     true
 end
 

@@ -75,7 +75,7 @@ end
         update_sparsity!(source, first_positions, mesh)
         first_numbering = copy(Tesserae.blocknumbering(source))
         converted = Tesserae.Adapt.adapt(to, source)
-        @test Tesserae.sparsity_tracker(converted).valid === Tesserae.sparsity_tracker(source).valid
+        @test Tesserae.sparsity_tracker(converted) === Tesserae.sparsity_tracker(source)
         update_sparsity!(converted, next_positions, mesh)
         reference = Tesserae.SpIndices(mesh)
         update_sparsity!(reference, next_positions, mesh)
@@ -152,7 +152,7 @@ end
     @test tracker.counts[bid₂] == 1
 
     update_sparsity!(spinds, falses(Tesserae.nblocks(spinds)))
-    @test !tracker.valid[]
+    @test !tracker.valid
     n₃ = update_sparsity!(spinds, xₚ, mesh)
     @test n₃ == n₁
     @test Tesserae.blocknumbering(spinds) == blocknumbering₁
@@ -192,14 +192,14 @@ end
     tracker = Tesserae.sparsity_tracker(spinds)
     @test update_sparsity!(spinds, xₚ, mesh) == n₁
     @test_throws ArgumentError update_sparsity!(spinds, trues(1, 1))
-    @test tracker.valid[]
+    @test tracker.valid
     @test Tesserae.blocknumbering(spinds) == numbering
 
     # Particles moved inside their blocks: same active set, numbering reused.
     update!(partition, [x + Vec(0.1, 0.1) for x in xₚ])
     @test update_sparsity!(spinds, partition) === nothing
     @test Tesserae.blocknumbering(spinds) == numbering
-    @test tracker.valid[]
+    @test tracker.valid
 
     # The grid keeps its zero-on-update behavior on the reused path.
     grid = generate_grid(SpArray, @NamedTuple{x::Vec{2,Float64}, m::Float64}, mesh)
@@ -217,16 +217,16 @@ end
     @test n₂ isa Int
     @test n₂ > n₁
     @test Tesserae.blocknumbering(spinds) != numbering
-    @test !tracker.valid[]
+    @test !tracker.valid
     @test update_sparsity!(spinds, xₚ, mesh) == n₁
-    @test tracker.valid[]
+    @test tracker.valid
     @test Tesserae.blocknumbering(spinds) == numbering
 
     # Even identical explicit activity invalidates the particle history.
     @test update_sparsity!(spinds, map(!iszero, numbering)) == n₁
-    @test !tracker.valid[]
+    @test !tracker.valid
     @test update_sparsity!(spinds, xₚ, mesh) == n₁
-    @test tracker.valid[]
+    @test tracker.valid
     @test Tesserae.blocknumbering(spinds) == numbering
 end
 
