@@ -252,6 +252,16 @@ end # BasisWeight
         @test (reproduces_linear ? LFR : !LFR)
     end
 
+    @testset "Constant B-spline support boundary" begin
+        spline = BSpline(Constant())
+        mesh = CartesianMesh(1.0, (0,2))
+        x = Vec(0.5)
+        bw = update!(BasisWeight(spline, mesh), x, mesh)
+        @test only(supportnodes(bw)) == CartesianIndex(2)
+        @test Tesserae.nodal_basis_jet(Order(0), spline, x, mesh, CartesianIndex(2)) == (bw.w[1],) == (1.0,)
+        @test Tesserae.nodal_basis_jet(Order(0), spline, x, mesh, CartesianIndex(1)) == (0.0,)
+    end
+
     @testset "$spline" for spline in (BSpline(Constant()), BSpline(Linear()), BSpline(Quadratic()), BSpline(Cubic()))
         for dim in (1,2,3)
             mesh = CartesianMesh(0.1, ntuple(i->(0,1), Val(dim))...)

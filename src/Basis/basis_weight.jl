@@ -411,8 +411,10 @@ generate_basis_weights(mesh::FEMesh, dims...; kwargs...) = _generate_basis_weigh
 Base.size(x::BasisWeightArray) = size(getfield(x, :indices))
 
 @inline function Base.view(x::BasisWeightArray, I...)
-    indices = view(getfield(x, :indices), I...)
-    vals = map(vals -> viewcol(vals, Val(ndims(x)), I...), getfield(x, :vals))
+    storage = supportnodes_storage(x)
+    J = Base.to_indices(storage, I)
+    indices = view(storage, J...)
+    vals = map(vals -> viewcol(vals, Val(ndims(x)), J...), getfield(x, :vals))
     BasisWeightArray(basis(x), vals, indices, derivative_order(x))
 end
 
@@ -523,7 +525,7 @@ end
 # See the note on `@Const` and nested containers in src/Transfer/gpu.jl.
 @kernel function gpukernel_update_weight(weights, particles, mesh, filter)
     p = @index(Global)
-    update!(weights[p], LazyRow(particles, p), mesh, filter)
+    update!(weights[p], LazyRows(particles)[p], mesh, filter)
 end
 
 """
@@ -536,11 +538,11 @@ This is functionally equivalent to:
 
 ```julia
 for p in eachindex(particles)
-    update!(weights[p], LazyRow(particles, p), mesh)
+    update!(weights[p], LazyRows(particles)[p], mesh)
 end
 ```
 
-where [`LazyRow`](https://juliaarrays.github.io/StructArrays.jl/stable/#Lazy-row-iteration) is provided in [StructArrays.jl](https://github.com/JuliaArrays/StructArrays.jl).
+where [`LazyRows`](https://juliaarrays.github.io/StructArrays.jl/stable/#Lazy-row-iteration) is provided in [StructArrays.jl](https://github.com/JuliaArrays/StructArrays.jl).
 """
 function update!(weights::AbstractArray{<: BasisWeight}, particles::StructArray, mesh::AbstractMesh,
                  filter::AbstractArray{Bool}=Trues(size(mesh)))
@@ -557,9 +559,9 @@ function update!(weights::AbstractArray{<: BasisWeight}, particles::StructArray,
 
     if backend isa CPU
         @threaded for p in 1:n
-            @inbounds update!(weights[p], LazyRow(particles, p), mesh, filter)
+            @inbounds update!(weights[p], LazyRows(particles)[p], mesh, filter)
         end
-    else
+    elseif n != 0
         kernel = gpukernel_update_weight(backend)
         kernel(weights, particles, mesh, filter; ndrange=n)
     end
