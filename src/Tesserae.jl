@@ -136,6 +136,7 @@ include("Core/Core.jl")
 include("progress.jl")
 import .Progress: @showprogress, commas
 
+include("Basis/bspline_recurrence.jl") # Provides the shared routines imported by NURBS.
 include("NURBS/NURBS.jl")
 include("Mesh/Mesh.jl")
 include("Parallel/Parallel.jl")

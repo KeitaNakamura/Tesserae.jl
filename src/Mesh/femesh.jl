@@ -29,7 +29,7 @@ struct FEMesh{S <: Shape, dim, T, L, V <: AbstractVector{Vec{dim, T}}} <: Abstra
 end
 
 function FEMesh(shape::S, nodes::V, cellsupports::Vector{SVector{L, Int}}) where {S <: Shape, dim, T, L, V <: AbstractVector{Vec{dim, T}}}
-    FEMesh{S, dim, T, L, V}(shape, nodes, cellsupports, _collect_supportnodes(cellsupports))
+    FEMesh{S, dim, T, L, V}(shape, nodes, cellsupports, collect_supportnodes(cellsupports))
 end
 
 Base.size(mesh::FEMesh) = size(mesh.nodes)
@@ -68,24 +68,29 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
     mesh′ = adapt_mesh(get_order(shape), mesh)
 
     cellranges = _cellnodes_ranges(get_order(shape), size(mesh).-1)
-    dims = (length(_cellnodes_connectivities(shape, first(cellranges))), length(cellranges))
-    connectivities = Matrix{SVector{nlocalnodes(shape), Int}}(undef, dims)
+    linear = LinearIndices(mesh′)
+    firstcell = first(cellranges)
+    reference_node = linear[first(firstcell)]
+    # The grid strides are fixed, so every cell reuses these linear offsets.
+    offsets = map(_cellnodes_connectivities(shape, firstcell)) do conn
+        map(node -> linear[node] - reference_node, conn)
+    end
+    connectivities = Matrix{SVector{nlocalnodes(shape), Int}}(undef, length(offsets), length(cellranges))
+    nodeindices = zeros(Int, size(mesh′)) # handle Serendipity cell
     @inbounds for (j, range) in enumerate(cellranges)
-        conns = _cellnodes_connectivities(shape, range)
-        for (i, conn) in enumerate(conns)
-            inds = LinearIndices(mesh′)[conn]
-            connectivities[i,j] = inds
+        firstnode = linear[first(range)]
+        for (i, offset) in enumerate(offsets)
+            conn = firstnode .+ offset
+            connectivities[i,j] = conn
+            nodeindices[conn] .= 1
         end
     end
 
-    nodeindices = zeros(Int, size(mesh′)) # handle Serendipity cell
-    @inbounds for conn in connectivities
-        nodeindices[conn] .= 1
-    end
-    count = 0
+    nodecount = 0
     @inbounds for i in eachindex(nodeindices)
-        if nodeindices[i] != 0
-            nodeindices[i] = (count+=1)
+        if !iszero(nodeindices[i])
+            nodecount += 1
+            nodeindices[i] = nodecount
         end
     end
 
@@ -93,19 +98,19 @@ function FEMesh(shape::Shape{dim}, mesh::CartesianMesh{dim}) where {dim}
         connectivities[i] = nodeindices[conn]
     end
 
-    FEMesh(shape, mesh′[findall(>(0), nodeindices)], vec(connectivities))
+    nodes = mesh′[findall(!iszero, nodeindices)]
+    FEMesh(shape, nodes, vec(connectivities), collect(1:nodecount))
 end
 # An order-`n` cell spans `n` intervals, so its nodes are `n(I-1)+1` to `nI+1`.
 _cellnodes_ranges(::Order{n}, cellsize::Dims) where {n} = maparray(I -> (n*I-(n-1)*oneunit(I)):(n*I+oneunit(I)), CartesianIndices(cellsize))
-@inline _cellnodes_connectivities(::Line2, CI::CartesianIndices{1}) = @inbounds (SVector(CI[1], CI[2]),)
-@inline _cellnodes_connectivities(::Line3, CI::CartesianIndices{1}) = @inbounds (SVector(CI[1], CI[3], CI[2]),)
-@inline _cellnodes_connectivities(::Line4, CI::CartesianIndices{1}) = @inbounds (SVector(CI[1], CI[4], CI[2], CI[3]),)
-@inline _cellnodes_connectivities(::Quad4, CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[2,1], CI[2,2], CI[1,2]),)
-@inline _cellnodes_connectivities(::Quad8, CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[3,1], CI[3,3], CI[1,3], CI[2,1], CI[3,2], CI[2,3], CI[1,2]),)
-@inline _cellnodes_connectivities(::Quad9, CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[3,1], CI[3,3], CI[1,3], CI[2,1], CI[3,2], CI[2,3], CI[1,2], CI[2,2]),)
-@inline _cellnodes_connectivities(::Hex8,  CI::CartesianIndices{3}) = @inbounds (SVector(CI[1,1,1], CI[2,1,1], CI[2,2,1], CI[1,2,1], CI[1,1,2], CI[2,1,2], CI[2,2,2], CI[1,2,2]),)
-@inline _cellnodes_connectivities(::Hex20, CI::CartesianIndices{3}) = @inbounds (SVector(CI[1,1,1], CI[3,1,1], CI[3,3,1], CI[1,3,1], CI[1,1,3], CI[3,1,3], CI[3,3,3], CI[1,3,3], CI[2,1,1], CI[1,2,1], CI[1,1,2], CI[3,2,1], CI[3,1,2], CI[2,3,1], CI[3,3,2], CI[1,3,2], CI[2,1,3], CI[1,2,3], CI[3,2,3], CI[2,3,3]),)
-@inline _cellnodes_connectivities(::Hex27, CI::CartesianIndices{3}) = @inbounds (SVector(CI[1,1,1], CI[3,1,1], CI[3,3,1], CI[1,3,1], CI[1,1,3], CI[3,1,3], CI[3,3,3], CI[1,3,3], CI[2,1,1], CI[1,2,1], CI[1,1,2], CI[3,2,1], CI[3,1,2], CI[2,3,1], CI[3,3,2], CI[1,3,2], CI[2,1,3], CI[1,2,3], CI[3,2,3], CI[2,3,3], CI[2,2,1], CI[2,1,2], CI[1,2,2], CI[3,2,2], CI[2,3,2], CI[2,2,3], CI[2,2,2]),)
+@inline function _cellnodes_connectivities(shape::Union{Line2,Line3,Line4,Quad4,Quad8,Quad9,Hex8,Hex20,Hex27}, CI::CartesianIndices)
+    order = _order_value(get_order(shape))
+    entries = map(localnodes(shape)) do node
+        indices = map(x -> round(Int, (x+1)*order/2)+1, Tuple(node))
+        @inbounds CI[indices...]
+    end
+    (entries,)
+end
 @inline _cellnodes_connectivities(::Tri3,  CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[2,1], CI[1,2]), SVector(CI[2,2], CI[1,2], CI[2,1]))
 @inline _cellnodes_connectivities(::Tri6,  CI::CartesianIndices{2}) = @inbounds (SVector(CI[1,1], CI[3,1], CI[1,3], CI[2,1], CI[1,2], CI[2,2]), SVector(CI[3,3], CI[1,3], CI[3,1], CI[2,3], CI[3,2], CI[2,2]))
 @inline _cellnodes_connectivities(::Tet4,  CI::CartesianIndices{3}) = @inbounds (SVector(CI[1,1,1], CI[2,1,1], CI[2,2,1], CI[2,2,2]), SVector(CI[1,1,1], CI[2,1,2], CI[2,1,1], CI[2,2,2]), SVector(CI[1,1,1], CI[2,2,1], CI[1,2,1], CI[2,2,2]), SVector(CI[1,1,1], CI[1,2,1], CI[1,2,2], CI[2,2,2]), SVector(CI[1,1,1], CI[1,2,2], CI[1,1,2], CI[2,2,2]), SVector(CI[1,1,1], CI[1,1,2], CI[2,1,2], CI[2,2,2]))
@@ -165,12 +170,11 @@ function Base.merge!(dest::FEMesh{S}, src::FEMesh{S}) where {S}
         end
     end
 
-    sortedinds_src = map(inds -> sort(nodemap[inds]), cellsupports(src))
-    sortedinds_dst = map(sort, cellsupports(dest))
+    original_cells = Set(sort(inds) for inds in cellsupports(dest))
     for cell in cells(src)
-        inds_src = sortedinds_src[cell]
-        if all(inds_dest -> inds_src !== inds_dest, sortedinds_dst)
-            push!(cellsupports(dest), nodemap[supportnodes(src, cell)])
+        indices = nodemap[supportnodes(src, cell)]
+        if sort(indices) ∉ original_cells
+            push!(cellsupports(dest), indices)
         end
     end
     _refresh_supportnodes!(dest)
@@ -293,12 +297,10 @@ function _match_field_subentities!(unmatched, shape::Shape, indices)
     end
 end
 
-function _collect_supportnodes(cellsupports)
+function collect_supportnodes(supports)
     nodes = Int[]
-    if !isempty(cellsupports)
-        sizehint!(nodes, length(cellsupports) * length(first(cellsupports)))
-    end
-    for indices in cellsupports
+    sizehint!(nodes, sum(length, supports; init=0))
+    for indices in supports
         append!(nodes, indices)
     end
     unique!(sort!(nodes))
@@ -306,6 +308,6 @@ end
 
 function _refresh_supportnodes!(mesh::FEMesh)
     empty!(supportnodes(mesh))
-    append!(supportnodes(mesh), _collect_supportnodes(cellsupports(mesh)))
+    append!(supportnodes(mesh), collect_supportnodes(cellsupports(mesh)))
     mesh
 end

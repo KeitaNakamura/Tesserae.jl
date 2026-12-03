@@ -61,7 +61,7 @@ struct IGAMesh{dim, pdim, T, Degrees <: NTuple{pdim, Degree}} <: AbstractCellMes
     used_controlpoint_ids::Vector{Int}
     function IGAMesh{dim, pdim, T, Degrees}(patches::Vector{IGAPatch{pdim, T, Degrees}}, controlpoints::Vector{Vec{dim, T}}, weights::Union{Nothing, Vector{T}}) where {dim, pdim, T, Degrees <: NTuple{pdim, Degree}}
         _check_iga_mesh(patches, controlpoints, weights)
-        new{dim, pdim, T, Degrees}(patches, controlpoints, weights, _collect_used_controlpoint_ids(patches))
+        new{dim, pdim, T, Degrees}(patches, controlpoints, weights, collect_supportnodes(patch.controlpoint_ids for patch in patches))
     end
 end
 
@@ -79,14 +79,6 @@ _check_controlpoint_weights(::Nothing, controlpoints) = nothing
 function _check_controlpoint_weights(weights::AbstractVector, controlpoints)
     length(weights) == length(controlpoints) || throw(ArgumentError("weights length must match controlpoints length"))
     nothing
-end
-
-function _collect_used_controlpoint_ids(patches::AbstractVector{<: IGAPatch})
-    nodes = Int[]
-    for patch in patches
-        append!(nodes, patch.controlpoint_ids)
-    end
-    unique!(sort!(nodes))
 end
 
 function IGAMesh(patches::Vector{IGAPatch{pdim, T, Degrees}}, controlpoints::Vector{Vec{dim, T}}, weights=nothing) where {dim, T, pdim, Degrees <: NTuple{pdim, Degree}}
@@ -171,7 +163,7 @@ end
 
 function _patch_from_cartesian_mesh(mesh::CartesianMesh, degrees)
     knot_vectors = map(_open_knot_vector_from_axis, mesh.axes, degrees)
-    controlpoint_axes = map(_greville_abscissae, knot_vectors, degrees)
+    controlpoint_axes = map(greville_abscissae, knot_vectors, map(_degree, degrees))
     controlpoint_ids, controlpoints = _tensor_product_controlpoints(controlpoint_axes)
     IGAPatch(degrees, knot_vectors, controlpoint_ids), controlpoints
 end
@@ -180,14 +172,6 @@ function _open_knot_vector_from_axis(axis::AbstractVector{T}, degree::Degree) wh
     p = _degree(degree)
     length(axis) < 2 && throw(ArgumentError("CartesianMesh axis must contain at least two points"))
     vcat(fill(first(axis), p+1), axis[2:end-1], fill(last(axis), p+1))
-end
-
-function _greville_abscissae(knot_vector::AbstractVector{T}, degree::Degree) where {T}
-    p = _degree(degree)
-    nbasis = length(knot_vector) - p - 1
-    map(1:nbasis) do i
-        sum(j -> knot_vector[i+j], 1:p) / p
-    end
 end
 
 function _tensor_product_controlpoints(axes::NTuple{dim}) where {dim}

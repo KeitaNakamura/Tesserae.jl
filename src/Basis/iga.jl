@@ -47,31 +47,27 @@ span_weight(patch::IGAPatch, span::CartesianIndex, w) = w * prod(map(span_weight
 span_weight(knot_vector, span) = (knot_vector[span+1] - knot_vector[span]) / 2
 
 """
-    iga_basis_values_and_gradients(patch::IGAPatch, span::CartesianIndex, ξ::Vec)
+    iga_basis_values_and_gradients(patch::IGAPatch, span::CartesianIndex, ξ::Vec, order=Order(1))
 
 Evaluate the tensor-product B-spline basis functions and their parametric
-gradients on a patch span.
+gradients on a patch span. With `Order(0)`, the gradient result is `nothing`.
 """
-iga_basis_values_and_gradients(patch::IGAPatch, span::CartesianIndex, ξ::Vec) = _iga_basis_values_and_gradients(degrees(patch), patch.knot_vectors, span, ξ)
-
-@generated function _iga_basis_values_and_gradients(degrees::Degrees, knot_vectors::NTuple{dim, <: AbstractVector}, span::CartesianIndex{dim}, ξ::Vec{dim}) where {dim, Degrees <: NTuple{dim, Degree}}
-    degree_types = fieldtypes(Degrees)
-    p = map(degree -> degree.parameters[1], degree_types)
-    support_dims = map(degree -> degree + 1, p)
-    support_indices = map(Tuple, CartesianIndices(support_dims))
-    basis = map(i -> Symbol(:basis, i), eachindex(support_indices))
-    basis_values = map(zip(basis, support_indices)) do (basis, I)
-        :($basis = map(tuple, map(getindex, N, $I), map(getindex, dN, $I)))
+function iga_basis_values_and_gradients(patch::IGAPatch{dim}, span::CartesianIndex{dim}, ξ::Vec{dim}, order::Order{k}=Order(1)) where {dim, k}
+    support = CartesianIndices(map(degree -> _degree(degree) + 1, degrees(patch)))
+    values_1d = map(cox_de_boor_values_and_derivatives, degrees(patch), patch.knot_vectors, Tuple(span), Tuple(ξ), nfill(order, Val(dim)))
+    N = map(first, values_1d)
+    values = ntuple(Val(length(support))) do i
+        I = Tuple(@inbounds support[i])
+        only(tuple_otimes(map(getindex, N, I)))
     end
-    values = map(basis -> :(only(prod_each_dimension(Order(0), $basis...))), basis)
-    gradients = map(basis -> :(only(prod_each_dimension(Order(1), $basis...))), basis)
-    quote
-        values_1d = map(cox_de_boor_values_and_derivatives, degrees, knot_vectors, Tuple(span), Tuple(ξ))
-        N = map(first, values_1d)
-        dN = map(last, values_1d)
-        $(basis_values...)
-        SVector{$(prod(support_dims))}($(values...)), SVector{$(prod(support_dims))}($(gradients...))
+    k == 1 || return SVector(values), nothing
+    dN = map(last, values_1d)
+    gradients = ntuple(Val(length(support))) do i
+        I = Tuple(@inbounds support[i])
+        axis_jets = map(tuple, map(getindex, N, I), map(getindex, dN, I))
+        only(prod_each_dimension(Order(1), axis_jets...))
     end
+    SVector(values), SVector(gradients)
 end
 
 """
@@ -80,10 +76,11 @@ end
 Convert B-spline basis values and gradients to rational basis values and
 gradients using control point weights.
 """
-@inline function rational_basis_values_and_gradients(N::SVector{L}, dN::SVector{L}, weights::SVector{L}) where {L}
+@inline function rational_basis_values_and_gradients(N::SVector{L}, dN::Union{SVector{L}, Nothing}, weights::SVector{L}) where {L}
     W = sum(N .* weights)
-    dW = sum(dN .* weights)
     R = map((Nᵢ, wᵢ) -> Nᵢ*wᵢ/W, N, weights)
+    dN === nothing && return R, nothing
+    dW = sum(dN .* weights)
     dR = map((Nᵢ, dNᵢ, wᵢ) -> wᵢ*(dNᵢ*W - Nᵢ*dW)/W^2, N, dN, weights)
     R, dR
 end
@@ -94,9 +91,9 @@ end
 Basis values and parametric gradients at one quadrature point of a knot span,
 made rational when the mesh carries control-point `weights`.
 """
-@inline function iga_span_basis(patch::IGAPatch, span::CartesianIndex, qpt::Vec, weights, indices)
+@inline function iga_span_basis(patch::IGAPatch, span::CartesianIndex, qpt::Vec, weights, indices, order::Order=Order(1))
     ξ = span_point(patch, span, qpt)
-    N, dNdξ = iga_basis_values_and_gradients(patch, span, ξ)
+    N, dNdξ = iga_basis_values_and_gradients(patch, span, ξ, order)
     rational_basis_values_and_gradients(N, dNdξ, weights, indices)
 end
 
@@ -105,75 +102,53 @@ end
     rational_basis_values_and_gradients(N, dN, weights[indices])
 
 """
-    cox_de_boor_values(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real)
-
-Evaluate the active 1D B-spline basis functions on a knot span with the
-Cox-de Boor recursion.
-
-`span` is the knot-span index for `knot_vector[span] ≤ ξ < knot_vector[span+1]`.
-For degree `p`, the returned `SVector{p+1}` is ordered by basis index
-`span-p:span`. Repeated knots are valid; zero-denominator recursive terms
-contribute zero.
-"""
-@generated function cox_de_boor_values(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real) where {p}
-    vals = (:( cox_de_boor_value(degree, knot_vector, span - $p + $(a - 1), ξ) ) for a in 1:(p+1))
-    :(SVector{$(p+1)}($(vals...)))
-end
-
-"""
     cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real)
 
 Evaluate the active 1D B-spline basis functions and their derivatives on a
 knot span.
 
-The returned `(N, dN)` uses the same basis-index ordering as
-`cox_de_boor_values`. For `p ≥ 1`, the degree `p-1` values are shared between
+The returned `(N, dN)` follows the basis-index ordering `span-p:span`.
+For `p ≥ 1`, the degree `p-1` values are shared between
 `N` and `dN`, avoiding the repeated recursive work of separate value and
 derivative calls.
 """
-@generated function cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real) where {p}
-    if p == 0
-        return quote
-            N = cox_de_boor_value(degree, knot_vector, span, ξ)
-            SVector{1}(N), SVector{1}(zero(ξ))
-        end
+@inline function cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real, order::Order{k}=Order(1)) where {p, k}
+    p == 0 && return SVector(cox_de_boor_value(degree, knot_vector, span, ξ)), k == 0 ? nothing : SVector(zero(ξ))
+    @boundscheck checkbounds(knot_vector, (span-p):(span+p+1))
+    a, b = knot_vector[span], knot_vector[span+1]
+    T = promote_type(eltype(knot_vector), typeof(ξ))
+    # The division-first recurrence can overflow on a subnormal span.
+    if !(a ≤ ξ < b && T <: Union{Float32, Float64}) || T(b) - T(a) < floatmin(T)
+        return recursive_cox_de_boor_values_and_derivatives(degree, knot_vector, span, ξ, order)
     end
+    values = MVector{p+1,T}(undef)
+    left, right = MVector{p,T}(undef), MVector{p,T}(undef)
+    # Differentiate with the degree-(p-1) values before overwriting them.
+    @inbounds bspline_span_values!(values, left, right, knot_vector, span, p-1, ξ)
+    derivatives = k == 0 ? nothing : SVector(ntuple(Val(p+1)) do a
+        @inbounds begin
+            l = a == 1 ? zero(T) : values[a-1]
+            r = a == p+1 ? zero(T) : values[a]
+            _cox_de_boor_term(p, knot_vector[span+a-1] - knot_vector[span-p+a-1], l) -
+                _cox_de_boor_term(p, knot_vector[span+a] - knot_vector[span-p+a], r)
+        end
+    end)
+    bspline_span_step!(values, left, right, knot_vector, span, p, ξ)
+    SVector(values), derivatives
+end
 
-    degree = :(Degree{$(p-1)}())
-    lower = map(a -> Symbol(:N, p-1, "_", a), 1:(p+2))
-    lower_values = map(1:(p+2)) do a
-        :($(lower[a]) = cox_de_boor_value($degree, knot_vector, span - $p + $(a - 1), ξ))
+@inline function recursive_cox_de_boor_values_and_derivatives(degree::Degree{p}, knot_vector::AbstractVector, span::Int, ξ::Real, ::Order{k}) where {p, k}
+    lower = ntuple(a -> cox_de_boor_value(Degree{p-1}(), knot_vector, span-p+a-1, ξ), Val(p+2))
+    jets = ntuple(Val(p+1)) do a
+        i = span-p+a-1
+        left = knot_vector[i+p] - knot_vector[i]
+        right = knot_vector[i+p+1] - knot_vector[i+1]
+        N = _cox_de_boor_term(ξ - knot_vector[i], left, lower[a]) +
+            _cox_de_boor_term(knot_vector[i+p+1] - ξ, right, lower[a+1])
+        dN = k == 0 ? nothing : _cox_de_boor_term(p, left, lower[a]) - _cox_de_boor_term(p, right, lower[a+1])
+        N, dN
     end
-    values = map(1:(p+1)) do a
-        quote
-            _cox_de_boor_term(
-                ξ - knot_vector[span - $p + $(a - 1)],
-                knot_vector[span + $(a - 1)] - knot_vector[span - $p + $(a - 1)],
-                $(lower[a]),
-            ) + _cox_de_boor_term(
-                knot_vector[span + $a] - ξ,
-                knot_vector[span + $a] - knot_vector[span - $p + $a],
-                $(lower[a+1]),
-            )
-        end
-    end
-    derivatives = map(1:(p+1)) do a
-        quote
-            _cox_de_boor_term(
-                $p,
-                knot_vector[span + $(a - 1)] - knot_vector[span - $p + $(a - 1)],
-                $(lower[a]),
-            ) - _cox_de_boor_term(
-                $p,
-                knot_vector[span + $a] - knot_vector[span - $p + $a],
-                $(lower[a+1]),
-            )
-        end
-    end
-    quote
-        $(lower_values...)
-        SVector{$(p+1)}($(values...)), SVector{$(p+1)}($(derivatives...))
-    end
+    SVector(map(first, jets)), k == 0 ? nothing : SVector(map(last, jets))
 end
 
 @inline function cox_de_boor_value(::Degree{0}, knot_vector::AbstractVector, i::Int, ξ::Real)
