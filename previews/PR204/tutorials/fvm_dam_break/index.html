@@ -5,7 +5,7 @@
 \boldsymbol\tau=\mu(\nabla\boldsymbol u+\nabla\boldsymbol u^\mathsf T).\]</p><p>The cell centers store the water fraction and kinematic pressure <span>$\pi=p/\rho$</span>. Each velocity component is stored on its normal faces.</p><h2 id="Main-function"><a class="docs-heading-anchor" href="#Main-function">Main function</a><a id="Main-function-1"></a><a class="docs-heading-anchor-permalink" href="#Main-function" title="Permalink"></a></h2><pre><code class="language-julia hljs">using Tesserae
 using Tesserae.Stencil
 using LinearAlgebra
-import Tesserae: PLIC, VOF
+import Tesserae: VOF
 
 function main()
 
@@ -56,7 +56,6 @@ function main()
     ex, ey = e
     face_regions = Region.(faces)
     interior_faces = interior.(face_regions)
-    geometry = Ref((cells.c, cells.wet))
 
     shear = generate_grid(Vertex(), @NamedTuple{x::Vec{2, Float64}, τ::Float64}, mesh)
     V = Region(shear)
@@ -114,15 +113,14 @@ function main()
             fillzero!(view(face.Fw, [left_wall, right_wall]))
             @stencil cells.c[C] += face.Fw[C-ed/2]-face.Fw[C+ed/2]+
                 cells.wet[C]*(factor*face.v[C+ed/2]-factor*face.v[C-ed/2])
-        end</code></pre><h3 id="Predictor-and-pressure-projection"><a class="docs-heading-anchor" href="#Predictor-and-pressure-projection">Predictor and pressure projection</a><a id="Predictor-and-pressure-projection-1"></a><a class="docs-heading-anchor-permalink" href="#Predictor-and-pressure-projection" title="Permalink"></a></h3><p>Add advection, viscosity and gravity to obtain the provisional velocity. At a water–air face, use PLIC to find the water area in the two half-cells next to the face. Fit an interface to their combined water area and intersect it with the line joining the two pressure nodes. If the distance from the water node to the surface is <span>$\delta h$</span>, the pressure gradient toward air is <span>$(0-\pi_\mathrm{water})/(\delta h)$</span><sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>.</p><p>The Poisson matrix and the velocity correction both use the face coefficient <span>$\alpha=1/\delta$</span>. Between two water pressure nodes use <span>$\alpha=1$</span>. Between two air nodes use <span>$\alpha=0$</span>.</p><pre><code class="language-julia hljs">        # Recompute the wet mask from the transported water fraction.
+        end</code></pre><h3 id="Predictor-and-pressure-projection"><a class="docs-heading-anchor" href="#Predictor-and-pressure-projection">Predictor and pressure projection</a><a id="Predictor-and-pressure-projection-1"></a><a class="docs-heading-anchor-permalink" href="#Predictor-and-pressure-projection" title="Permalink"></a></h3><p>Add advection, viscosity and gravity to obtain the provisional velocity. Set atmospheric pressure at the center of the neighboring air cell<sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>, one grid spacing from the water pressure node.</p><pre><code class="language-julia hljs">        # Recompute the wet mask from the transported water fraction.
         @stencil cells.wet[C] = cells.c[C] &gt; 0.5
-        reflect_halos!(cells.c, cells, mesh)
         for (i, face) in enumerate(faces)
             F, I = face_regions[i], interior_faces[i]
             ei, et, τ = e[i], e[3-i], i == 1 ? cells.τxx : cells.τyy
             fillzero!(face.α)
             @stencil begin
-                face.α[I] = interface_weight(geometry, cell_indices[I-ei/2], cell_indices[I+ei/2], i)
+                face.α[I] = cells.wet[I-ei/2] | cells.wet[I+ei/2]
                 face.v[F] = ifelse(face.α[F] &gt; 0, face.v[F]+dt*(face.δv[F]+gravity[i]+
                     ((τ[F+ei/2]-τ[F-ei/2])/h+(shear.τ[F+et/2]-shear.τ[F-et/2])/h)/ρ), 0)
             end
@@ -209,31 +207,4 @@ end</code></pre><p>Extend the velocity two layers into the air. Each layer avera
         fillzero!(view(u, wall))
     end
     reflect_halos!(u, face, mesh, d)
-end
-
-@inline function interface_weight(fields, L, R, d)
-    c, wet = fields
-    wet[L] == wet[R] &amp;&amp; return Float64(wet[L])
-    inv(staggered_distance(c, L, R, d, wet[L]))
-end
-
-function staggered_distance(c, L, R, d, wet_left)
-    half_step = Vec(d == 1, d == 2)/2
-    lo, hi = Vec(-0.5, -0.5), Vec(0.5, 0.5)
-    lower_normal, upper_normal = VOF.myc_direction(c, L), VOF.myc_direction(c, R)
-    # Bound the fraction used for geometry, allowing for transport roundoff.
-    lower_offset = PLIC.plane_offset(lower_normal, clamp(c[L], 0, 1))
-    upper_offset = PLIC.plane_offset(upper_normal, clamp(c[R], 0, 1))
-    lower_water = PLIC.box_volume(lower_normal, lower_offset, lo+half_step, hi)
-    upper_water = PLIC.box_volume(upper_normal, upper_offset, lo, hi-half_step)
-    normal = wet_left ? upper_normal : lower_normal
-    if min(0.5-lower_water, 0.5-upper_water) &gt; 0.1
-        combined = lower_normal+upper_normal
-        normal = combined/sum(abs, combined)
-    end
-    # Use one cell width if the pressure line is nearly parallel to the interface.
-    abs(normal[d]) &gt; 1e-12 || return 1.0
-    offset = PLIC.plane_offset(normal, clamp(lower_water+upper_water, 0, 1))
-    # Keep the distance positive and within one cell width.
-    clamp(0.5+(wet_left ? 1 : -1)*offset/normal[d], 0.01, 1.0)
-end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://arxiv.org/html/2012.11744#S3.SS7.SSS5">Aniszewski et al. (2021), PARIS free-surface treatment, §3.7.5</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Saturday 21 November 2026 02:11">Saturday 21 November 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Monday 7 December 2026 15:20">Monday 7 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
