@@ -1,11 +1,13 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Finite-volume free-surface flow · Tesserae.jl</title><meta name="title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta property="og:title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta property="twitter:title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta name="description" content="Documentation for Tesserae.jl."/><meta property="og:description" content="Documentation for Tesserae.jl."/><meta property="twitter:description" content="Documentation for Tesserae.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.svg" alt="Tesserae.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Tesserae.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Tutorials</span><ul><li><a class="tocitem" href="../getting_started/">Getting started</a></li><li><a class="tocitem" href="../collision/">Transfer schemes</a></li><li><a class="tocitem" href="../cpdi/">CPDI</a></li><li><a class="tocitem" href="../tlmpm_vortex/">Total Lagrangian MPM</a></li><li><input class="collapse-toggle" id="menuitem-2-5" type="checkbox"/><label class="tocitem" for="menuitem-2-5"><span class="docs-label">Implicit methods</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../implicit/">Implicit formulation</a></li><li><a class="tocitem" href="../implicit_jacobian_free/">Jacobian-free</a></li><li><a class="tocitem" href="../implicit_jacobian_based/">Jacobian-based</a></li></ul></li><li><a class="tocitem" href="../collapse/">Elasto-plastic large deformation</a></li><li><a class="tocitem" href="../dam_break/">Incompressible fluid flow</a></li><li class="is-active"><a class="tocitem" href>Finite-volume free-surface flow</a><ul class="internal"><li><a class="tocitem" href="#Main-function"><span>Main function</span></a></li><li><a class="tocitem" href="#Time-integration"><span>Time integration</span></a></li><li><a class="tocitem" href="#Local-reconstruction-and-boundary-conditions"><span>Local reconstruction and boundary conditions</span></a></li></ul></li><li><a class="tocitem" href="../rigid_body_contact/">Frictional contact with rigid body</a></li><li><a class="tocitem" href="../taylor_impact/">Multi-threading simulation</a></li><li><input class="collapse-toggle" id="menuitem-2-11" type="checkbox"/><label class="tocitem" for="menuitem-2-11"><span class="docs-label">FEM</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../heat/">Heat problem using FEM</a></li></ul></li></ul></li><li><span class="tocitem">Manual</span><ul><li><a class="tocitem" href="../../manual/">Overview</a></li><li><input class="collapse-toggle" id="menuitem-3-2" type="checkbox"/><label class="tocitem" for="menuitem-3-2"><span class="docs-label">Core workflow</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../mesh/">Mesh</a></li><li><a class="tocitem" href="../../generation/">Grid and particle generation</a></li><li><a class="tocitem" href="../../basis/">Basis Functions</a></li><li><a class="tocitem" href="../../transfer/">Transfer between grid and particles</a></li><li><a class="tocitem" href="../../export/">Export</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-3-3" type="checkbox"/><label class="tocitem" for="menuitem-3-3"><span class="docs-label">Scaling simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../parallel/">Parallel execution</a></li><li><a class="tocitem" href="../../gpu/">GPU computing</a></li><li><a class="tocitem" href="../../sparray/">SpArray</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-3-4" type="checkbox"/><label class="tocitem" for="menuitem-3-4"><span class="docs-label">Advanced methods</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../implicit_utils/">Utilities for implicit methods</a></li><li><a class="tocitem" href="../../stencil/">Staggered grids and stencil equations</a></li><li><a class="tocitem" href="../../vof/">Interface geometry and volume-of-fluid kernels</a></li><li><a class="tocitem" href="../../fem/">Finite element calculations</a></li><li><a class="tocitem" href="../../iga/">Isogeometric analysis calculations</a></li></ul></li></ul></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Tutorials</a></li><li class="is-active"><a href>Finite-volume free-surface flow</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Finite-volume free-surface flow</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/KeitaNakamura/Tesserae.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/KeitaNakamura/Tesserae.jl/blob/main/docs/literate/tutorials/fvm_dam_break.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Finite-volume-free-surface-flow"><a class="docs-heading-anchor" href="#Finite-volume-free-surface-flow">Finite-volume free-surface flow</a><a id="Finite-volume-free-surface-flow-1"></a><a class="docs-heading-anchor-permalink" href="#Finite-volume-free-surface-flow" title="Permalink"></a></h1><p>This example solves a dam break on a two-dimensional Cartesian MAC grid. The 3.22 m by 5 m tank has impermeable, free-slip walls. The initial water column is 1.2 m wide and 0.6 m high. Only the liquid is solved, with atmospheric pressure at the free surface.</p><p>The VTK output is written to <code>output/fvm_dam_break</code>.</p><p class="math-container">\[\nabla\cdot\boldsymbol u=0,\qquad
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Finite-volume free-surface flow · Tesserae.jl</title><meta name="title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta property="og:title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta property="twitter:title" content="Finite-volume free-surface flow · Tesserae.jl"/><meta name="description" content="Documentation for Tesserae.jl."/><meta property="og:description" content="Documentation for Tesserae.jl."/><meta property="twitter:description" content="Documentation for Tesserae.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.svg" alt="Tesserae.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Tesserae.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Tutorials</span><ul><li><a class="tocitem" href="../getting_started/">Getting started</a></li><li><a class="tocitem" href="../collision/">Transfer schemes</a></li><li><a class="tocitem" href="../cpdi/">CPDI</a></li><li><a class="tocitem" href="../tlmpm_vortex/">Total Lagrangian MPM</a></li><li><input class="collapse-toggle" id="menuitem-2-5" type="checkbox"/><label class="tocitem" for="menuitem-2-5"><span class="docs-label">Implicit methods</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../implicit/">Implicit formulation</a></li><li><a class="tocitem" href="../implicit_jacobian_free/">Jacobian-free</a></li><li><a class="tocitem" href="../implicit_jacobian_based/">Jacobian-based</a></li></ul></li><li><a class="tocitem" href="../collapse/">Elasto-plastic large deformation</a></li><li><a class="tocitem" href="../dam_break/">Incompressible fluid flow</a></li><li class="is-active"><a class="tocitem" href>Finite-volume free-surface flow</a></li><li><a class="tocitem" href="../rigid_body_contact/">Frictional contact with rigid body</a></li><li><a class="tocitem" href="../taylor_impact/">Multi-threading simulation</a></li><li><input class="collapse-toggle" id="menuitem-2-11" type="checkbox"/><label class="tocitem" for="menuitem-2-11"><span class="docs-label">FEM</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../heat/">Heat problem using FEM</a></li></ul></li></ul></li><li><span class="tocitem">Manual</span><ul><li><a class="tocitem" href="../../manual/">Overview</a></li><li><input class="collapse-toggle" id="menuitem-3-2" type="checkbox"/><label class="tocitem" for="menuitem-3-2"><span class="docs-label">Core workflow</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../mesh/">Mesh</a></li><li><a class="tocitem" href="../../generation/">Grid and particle generation</a></li><li><a class="tocitem" href="../../basis/">Basis Functions</a></li><li><a class="tocitem" href="../../transfer/">Transfer between grid and particles</a></li><li><a class="tocitem" href="../../export/">Export</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-3-3" type="checkbox"/><label class="tocitem" for="menuitem-3-3"><span class="docs-label">Scaling simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../parallel/">Parallel execution</a></li><li><a class="tocitem" href="../../gpu/">GPU computing</a></li><li><a class="tocitem" href="../../sparray/">SpArray</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-3-4" type="checkbox"/><label class="tocitem" for="menuitem-3-4"><span class="docs-label">Advanced methods</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../implicit_utils/">Utilities for implicit methods</a></li><li><a class="tocitem" href="../../stencil/">Staggered grids and stencil equations</a></li><li><a class="tocitem" href="../../vof/">Interface geometry and volume-of-fluid kernels</a></li><li><a class="tocitem" href="../../fem/">Finite element calculations</a></li><li><a class="tocitem" href="../../iga/">Isogeometric analysis calculations</a></li></ul></li></ul></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Tutorials</a></li><li class="is-active"><a href>Finite-volume free-surface flow</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Finite-volume free-surface flow</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/KeitaNakamura/Tesserae.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/KeitaNakamura/Tesserae.jl/blob/main/docs/literate/tutorials/fvm_dam_break.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Finite-volume-free-surface-flow"><a class="docs-heading-anchor" href="#Finite-volume-free-surface-flow">Finite-volume free-surface flow</a><a id="Finite-volume-free-surface-flow-1"></a><a class="docs-heading-anchor-permalink" href="#Finite-volume-free-surface-flow" title="Permalink"></a></h1><p>The VTK output is written to <code>output/fvm_dam_break</code>.</p><p>A water column, initially at rest in the lower left corner of a 3.22 m by 5 m tank, is released under gravity. The column is 1.2 m wide and 0.6 m high. The walls are impermeable and free-slip. We solve the liquid equations</p><p class="math-container">\[\begin{aligned}
+\nabla\cdot\boldsymbol u &amp;= 0, \\
 \partial_t\boldsymbol u+(\boldsymbol u\cdot\nabla)\boldsymbol u
-=-\nabla\pi+\rho^{-1}\nabla\cdot\boldsymbol\tau+\boldsymbol g,\qquad
-\boldsymbol\tau=\mu(\nabla\boldsymbol u+\nabla\boldsymbol u^\mathsf T).\]</p><p>The cell centers store the water fraction and kinematic pressure <span>$\pi=p/\rho$</span>. Each velocity component is stored on its normal faces.</p><h2 id="Main-function"><a class="docs-heading-anchor" href="#Main-function">Main function</a><a id="Main-function-1"></a><a class="docs-heading-anchor-permalink" href="#Main-function" title="Permalink"></a></h2><pre><code class="language-julia hljs">using Tesserae
+&amp;= -\nabla\pi+\rho^{-1}\nabla\cdot\boldsymbol\tau+\boldsymbol g, \\
+\boldsymbol\tau &amp;= \mu(\nabla\boldsymbol u+\nabla\boldsymbol u^\mathsf T).
+\end{aligned}\]</p><p>On the MAC grid, each face stores its normal velocity component (<code>vx</code> on vertical faces and <code>vy</code> on horizontal faces). Cell centers store the water volume fraction <code>c</code> and the kinematic pressure <span>$\pi=p/\rho$</span> (<code>cells.p</code>).</p><p>In each Weymouth–Yue sweep<sup class="footnote-reference"><a id="citeref-1" href="#footnote-1" class="footnote-ref">[1]</a><span class="footnote-preview" id="fn-1"></span></sup>, <code>VOF.flux!</code> uses a piecewise linear interface (PLIC) in partly filled upstream cells to find how much water crosses each face. After both sweeps, cells more than half full are marked wet for the pressure solve. Advection, viscosity and gravity give a provisional velocity. The pressure gradient corrects it to enforce zero divergence in wet cells, with atmospheric pressure set to zero at the neighboring air-cell centers<sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>.</p><pre><code class="language-julia hljs">using Tesserae
+using Tesserae: LazyRows, VOF
 using Tesserae.Stencil
 using LinearAlgebra
-import Tesserae: LazyRows, VOF
 
 function main()
 
@@ -23,19 +25,19 @@ function main()
 
     # Cell and face properties
     CellProp = @NamedTuple begin
-        x   :: Vec{2, Float64}
-        c   :: Float64
-        wet :: Bool
-        p   :: Float64
-        div :: Float64 # Work array for the discrete divergence.
+        x    :: Vec{2, Float64}
+        c    :: Float64
+        wet  :: Bool
+        p    :: Float64
+        div  :: Float64
         flux :: Float64
-        τn  :: Float64
+        τn   :: Float64
     end
     FaceProp = @NamedTuple begin
         x     :: Vec{2, Float64}
         v     :: Float64
-        δv    :: Float64
-        Fw    :: Float64
+        δv    :: Float64 # Advective acceleration
+        Fw    :: Float64 # Signed water volume crossing the face in one sweep, divided by cell volume
         layer :: Int
     end
 
@@ -48,11 +50,12 @@ function main()
     C = Region(cells)
     V = Region(vertices)
 
+    # Multiply the horizontal and vertical lengths covered by water, in units of h.
     filled_fraction(extent, x) = clamp((extent-x)/h + 0.5, 0, 1)
     water_fraction(x) = filled_fraction(water_width, x[1]) * filled_fraction(water_height, x[2])
     @stencil cells.c[C] = water_fraction(cells.x[C])
 
-    # Assemble the pressure matrix once over all interior faces.
+    # Assemble the negative Laplacian once. L and R are the cell centers half a step from each face.
     ex, ey = e = unitoffsets(C)
     A = create_sparse_matrix(C, (0ex, -ex, ex, -ey, ey); ndofs=1)
     for (d, face) in enumerate(faces)
@@ -68,35 +71,47 @@ function main()
     A ./= h^2
     vx, vy = faces[1].v, faces[2].v
 
-    # Output
+    # Output files
     outdir = mkpath(joinpath(&quot;output&quot;, &quot;fvm_dam_break&quot;))
     pvdfile = joinpath(outdir, &quot;paraview&quot;)
-    closepvd(openpvd(pvdfile)) # Create file
+    closepvd(openpvd(pvdfile))
+
+    # Time stepping and output times
     acceleration = sum(abs, gravity)/h
     viscous_step = ρ*h^2/(8μ)
     time, step = 0.0, 0
     fps = 30
-    savepoints = collect(LinRange(time, t_stop, round(Int, t_stop*fps)+1))</code></pre><h2 id="Time-integration"><a class="docs-heading-anchor" href="#Time-integration">Time integration</a><a id="Time-integration-1"></a><a class="docs-heading-anchor-permalink" href="#Time-integration" title="Permalink"></a></h2><pre><code class="language-julia hljs">    while time &lt; t_stop
+    savepoints = collect(LinRange(time, t_stop, round(Int, t_stop*fps)+1))
+
+    while time &lt; t_stop
         # Time step from advection, gravity and explicit viscosity.
         rate = sum(maximum(abs, view(face.v, Region(face)))/h for face in faces)
-        dt = min(maximum_step, viscous_step, 2cfl/(rate+sqrt(rate^2+4acceleration*cfl)), t_stop-time)</code></pre><h3 id="Velocity-advection"><a class="docs-heading-anchor" href="#Velocity-advection">Velocity advection</a><a id="Velocity-advection-1"></a><a class="docs-heading-anchor-permalink" href="#Velocity-advection" title="Permalink"></a></h3><p>Reconstruct the transported velocity with the MC limiter at each momentum control-volume face. Evaluate both directions at time <span>$n$</span>. The gradient form is assembled as <span>$-D(\boldsymbol u u_i)+u_i\overline{D\boldsymbol u}$</span>, where <span>$D$</span> is the discrete divergence and the bar averages the two cells adjacent to the velocity node.</p><pre><code class="language-julia hljs">        @stencil cells.div[C] = (vx[C+ex/2]-vx[C-ex/2]+vy[C+ey/2]-vy[C-ey/2])/h
+        dt = min(maximum_step, viscous_step, 2cfl/(rate+sqrt(rate^2+4acceleration*cfl)), t_stop-time)
+
+        # Compute advection of each velocity component i in both directions d.
+        @stencil cells.div[C] = (vx[C+ex/2]-vx[C-ex/2]+vy[C+ey/2]-vy[C-ey/2])/h
         for (i, face) in enumerate(faces)
             I, ei = interior(Region(face)), e[i]
             fillzero!(face.δv)
             for d in eachindex(faces)
                 vd, ed = faces[d].v, e[d]
+                # Use cell centers for transport along i and vertices for transport across i.
                 Q, flux = i == d ? (C, cells.flux) : (V, vertices.flux)
                 @stencil begin
                     flux[Q] = mc_flux((vd[Q-ei/2]+vd[Q+ei/2])/2, face.v[Q-3ed/2], face.v[Q-ed/2], face.v[Q+ed/2], face.v[Q+3ed/2])
                     face.δv[I] += (flux[I-ed/2]-flux[I+ed/2])/h
                 end
             end
+            # Convert flux divergence to advective acceleration by adding vᵢ div(v) at the face.
             @stencil face.δv[I] += face.v[I]*(cells.div[I-ei/2]+cells.div[I+ei/2])/2
         end
         # Shear stress before updating either face velocity.
-        @stencil vertices.τ[V] = μ*((vx[V+ey/2]-vx[V-ey/2])/h+(vy[V+ex/2]-vy[V-ex/2])/h)</code></pre><h3 id="Water-transport"><a class="docs-heading-anchor" href="#Water-transport">Water transport</a><a id="Water-transport-1"></a><a class="docs-heading-anchor-permalink" href="#Water-transport" title="Permalink"></a></h3><p>PLIC supplies the swept water fraction <span>$F^w$</span> at each face. The Weymouth–Yue update<sup class="footnote-reference"><a id="citeref-1" href="#footnote-1" class="footnote-ref">[1]</a><span class="footnote-preview" id="fn-1"></span></sup> adds the directional compression term <span>$H(\lambda_+-\lambda_-)$</span>, where <span>$H=\mathbf{1}_{c^n&gt;1/2}$</span> and <span>$\lambda=u_d^n\Delta t/h$</span>. The sweep order alternates. Store <span>$H$</span> in the wet mask and hold it fixed through both sweeps.</p><pre><code class="language-julia hljs">        @stencil cells.wet[C] = cells.c[C] &gt; 0.5
+        @stencil vertices.τ[V] = μ*((vx[V+ey/2]-vx[V-ey/2])/h+(vy[V+ex/2]-vy[V-ex/2])/h)
+
+        # Both sweeps use the starting wet mask for the directional velocity-divergence term.
+        @stencil cells.wet[C] = cells.c[C] &gt; 0.5
         for sweep in 0:1
-            d = mod(step+sweep, 2)+1
+            d = mod(step+sweep, 2)+1 # Alternate x-first and y-first steps.
             face, ed = faces[d], e[d]
             F = Region(face)
             I = interior(F)
@@ -104,7 +119,9 @@ function main()
             VOF.flux!(face.Fw, I, face.v, cells.c, dt)
             fillzero!(view(face.Fw, boundaries(F, d)))
             @stencil cells.c[C] += face.Fw[C-ed/2]-face.Fw[C+ed/2]+cells.wet[C]*(face.v[C+ed/2]-face.v[C-ed/2])*(dt/h)
-        end</code></pre><h3 id="Predictor-and-pressure-projection"><a class="docs-heading-anchor" href="#Predictor-and-pressure-projection">Predictor and pressure projection</a><a id="Predictor-and-pressure-projection-1"></a><a class="docs-heading-anchor-permalink" href="#Predictor-and-pressure-projection" title="Permalink"></a></h3><p>Add advection, viscosity and gravity to obtain the provisional velocity. Set atmospheric pressure at the center of the neighboring air cell<sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>, one grid spacing from the water pressure node.</p><pre><code class="language-julia hljs">        # Recompute the wet mask from the transported water fraction.
+        end
+
+        # Update the wet mask, then predict the velocity on faces touching water.
         @stencil cells.wet[C] = cells.c[C] &gt; 0.5
         for (i, face) in enumerate(faces)
             F = Region(face)
@@ -119,7 +136,7 @@ function main()
             end
         end
 
-        # Select the rows and columns of the current water cells.
+        # Extract the wet rows and columns. The remaining cells keep zero pressure.
         @stencil cells.div[C] = (vx[C+ex/2]-vx[C-ex/2]+vy[C+ey/2]-vy[C-ey/2])/h
         free = DofMap(reshape(view(cells.wet, C), 1, size(C)...))
         rhs = -Array(free(view(cells.div, C)))/dt
@@ -146,8 +163,11 @@ function main()
             end
         end
     end
-end</code></pre><h2 id="Local-reconstruction-and-boundary-conditions"><a class="docs-heading-anchor" href="#Local-reconstruction-and-boundary-conditions">Local reconstruction and boundary conditions</a><a id="Local-reconstruction-and-boundary-conditions-1"></a><a class="docs-heading-anchor-permalink" href="#Local-reconstruction-and-boundary-conditions" title="Permalink"></a></h2><pre><code class="language-julia hljs">@inline minmod(a, b) = min(max(a, 0), max(b, 0)) + max(min(a, 0), min(b, 0))
+end
 
+@inline minmod(a, b) = min(max(a, 0), max(b, 0)) + max(min(a, 0), min(b, 0))
+
+# Multiply the normal transport speed by the face value reconstructed with the monotonized central (MC) limiter.
 @inline function mc_flux(speed, far_left, left, right, far_right)
     far, up, down = speed &gt; 0 ? (far_left, left, right) : (far_right, right, left)
     a, b = up-far, down-up
@@ -155,6 +175,7 @@ end</code></pre><h2 id="Local-reconstruction-and-boundary-conditions"><a class="
     speed*(up+slope/2)
 end
 
+# Mirror values across each wall, reversing the sign of the normal velocity.
 function reflect_halos!(field, grid, mesh, component=0)
     for axis in 1:ndims(field), wall in boundaries(mesh, axis)
         H = halos(grid, wall)
@@ -162,7 +183,11 @@ function reflect_halos!(field, grid, mesh, component=0)
         σ = axis == component ? -1 : 1
         @stencil field[H] = σ*field[R]
     end
-end</code></pre><p>Extend the velocity two layers into the air. Each layer averages the adjacent values in the preceding layer of the same face grid.</p><pre><code class="language-julia hljs">function extend_velocity!(face, mesh, d)
+end
+
+# Start at faces adjacent to wet cells (layer 0). Average the preceding layer
+# into each new layer to supply velocities for advection near the surface.
+function extend_velocity!(face, mesh, d)
     F = Region(face)
     ex, ey = unitoffsets(F)
     center = LazyRows(view(face, F))
@@ -179,4 +204,4 @@ end</code></pre><p>Extend the velocity two layers into the air. Each layer avera
         fillzero!(view(face.v, boundaries(F, d)))
     end
     reflect_halos!(face.v, face, mesh, d)
-end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 14:08">Thursday 10 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 14:59">Thursday 10 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
