@@ -45,15 +45,15 @@ function main()
     # At walls, the PLIC normal uses one layer of cells and MC reconstruction uses two layers of face velocities.
     cells = generate_grid(Cell(), CellProp, mesh; halo=1)
     faces = [generate_grid(Face(d), FaceProp, mesh; halo=2) for d in 1:2]
+    vertices = generate_grid(Vertex(), @NamedTuple{x::Vec{2, Float64}, τ::Float64, flux::Float64}, mesh)
     C = Region(cells)
+    V = Region(vertices)
+
     cell_indices = CartesianIndices(size(C))
     filled_fraction(extent, i) = clamp(extent/h - (i-1), 0, 1)
     for I in cell_indices
         cells.c[I] = filled_fraction(water_width, I[1]) * filled_fraction(water_height, I[2])
     end
-
-    vertices = generate_grid(Vertex(), @NamedTuple{x::Vec{2, Float64}, τ::Float64, flux::Float64}, mesh)
-    V = Region(vertices)
 
     # Assemble the pressure matrix once over all interior faces.
     e = unitoffsets(C)
