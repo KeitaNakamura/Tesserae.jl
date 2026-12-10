@@ -46,12 +46,13 @@ function main()
     faces = [generate_grid(Face(d), FaceProp, mesh; halo=2) for d in 1:2]
     C = Region(cells)
     cell_indices = CartesianIndices(size(C))
+    filled_fraction(extent, i) = clamp(extent/h - (i-1), 0, 1)
     for I in cell_indices
-        cells.c[I] = clamp(water_width/h-(I[1]-1), 0, 1)*clamp(water_height/h-(I[2]-1), 0, 1)
+        cells.c[I] = filled_fraction(water_width, I[1]) * filled_fraction(water_height, I[2])
     end
 
     e = unitoffsets(C)
-    𝕚, 𝕛 = e
+    ex, ey = e
     face_regions = Region.(faces)
     interior_faces = interior.(face_regions)
 
@@ -60,7 +61,7 @@ function main()
     cell_flux, vertex_flux = zeros(C), zeros(V)
 
     # Assemble the pressure matrix once over all interior faces.
-    A = create_sparse_matrix(C, (0𝕚, -𝕚, 𝕚, -𝕛, 𝕛); ndofs=1)
+    A = create_sparse_matrix(C, (0ex, -ex, ex, -ey, ey); ndofs=1)
     for (d, I) in enumerate(interior_faces)
         L, R = I-e[d]/2, I+e[d]/2
         @stencil_assemble begin
@@ -84,7 +85,7 @@ function main()
     savepoints = collect(LinRange(time, t_stop, round(Int, t_stop*fps)+1))</code></pre><h2 id="Time-integration"><a class="docs-heading-anchor" href="#Time-integration">Time integration</a><a id="Time-integration-1"></a><a class="docs-heading-anchor-permalink" href="#Time-integration" title="Permalink"></a></h2><pre><code class="language-julia hljs">    while time &lt; t_stop
         # Time step from advection, gravity and explicit viscosity.
         rate = sum(maximum(abs, view(face.v, F))/h for (face, F) in zip(faces, face_regions))
-        dt = min(maximum_step, viscous_step, 2cfl/(rate+sqrt(rate^2+4acceleration*cfl)), t_stop-time)</code></pre><h3 id="Velocity-advection"><a class="docs-heading-anchor" href="#Velocity-advection">Velocity advection</a><a id="Velocity-advection-1"></a><a class="docs-heading-anchor-permalink" href="#Velocity-advection" title="Permalink"></a></h3><p>Reconstruct the transported velocity with the MC limiter at each momentum control-volume face. Evaluate both directions at time <span>$n$</span>. The gradient form is assembled as <span>$-D(\boldsymbol u u_i)+u_i\overline{D\boldsymbol u}$</span>, where <span>$D$</span> is the discrete divergence and the bar averages the two cells adjacent to the velocity node.</p><pre><code class="language-julia hljs">        @stencil cells.div[C] = (u[C+𝕚/2]-u[C-𝕚/2]+v[C+𝕛/2]-v[C-𝕛/2])/h
+        dt = min(maximum_step, viscous_step, 2cfl/(rate+sqrt(rate^2+4acceleration*cfl)), t_stop-time)</code></pre><h3 id="Velocity-advection"><a class="docs-heading-anchor" href="#Velocity-advection">Velocity advection</a><a id="Velocity-advection-1"></a><a class="docs-heading-anchor-permalink" href="#Velocity-advection" title="Permalink"></a></h3><p>Reconstruct the transported velocity with the MC limiter at each momentum control-volume face. Evaluate both directions at time <span>$n$</span>. The gradient form is assembled as <span>$-D(\boldsymbol u u_i)+u_i\overline{D\boldsymbol u}$</span>, where <span>$D$</span> is the discrete divergence and the bar averages the two cells adjacent to the velocity node.</p><pre><code class="language-julia hljs">        @stencil cells.div[C] = (u[C+ex/2]-u[C-ex/2]+v[C+ey/2]-v[C-ey/2])/h
         for (i, face) in enumerate(faces)
             I, ei = interior_faces[i], e[i]
             fillzero!(face.δv)
@@ -101,9 +102,9 @@ function main()
         end
         # Viscous stresses at cell centers and vertices.
         @stencil begin
-            cells.τxx[C] = 2μ*(u[C+𝕚/2]-u[C-𝕚/2])/h
-            cells.τyy[C] = 2μ*(v[C+𝕛/2]-v[C-𝕛/2])/h
-            shear.τ[V] = μ*((u[V+𝕛/2]-u[V-𝕛/2])/h+(v[V+𝕚/2]-v[V-𝕚/2])/h)
+            cells.τxx[C] = 2μ*(u[C+ex/2]-u[C-ex/2])/h
+            cells.τyy[C] = 2μ*(v[C+ey/2]-v[C-ey/2])/h
+            shear.τ[V] = μ*((u[V+ey/2]-u[V-ey/2])/h+(v[V+ex/2]-v[V-ex/2])/h)
         end</code></pre><h3 id="Water-transport"><a class="docs-heading-anchor" href="#Water-transport">Water transport</a><a id="Water-transport-1"></a><a class="docs-heading-anchor-permalink" href="#Water-transport" title="Permalink"></a></h3><p>PLIC supplies the swept water fraction <span>$F^w$</span> at each face. The Weymouth–Yue update<sup class="footnote-reference"><a id="citeref-1" href="#footnote-1" class="footnote-ref">[1]</a><span class="footnote-preview" id="fn-1"></span></sup> adds the directional compression term <span>$H(\lambda_+-\lambda_-)$</span>, where <span>$H=\mathbf{1}_{c^n&gt;1/2}$</span> and <span>$\lambda=u_d^n\Delta t/h$</span>. The sweep order alternates. Store <span>$H$</span> in the wet mask and hold it fixed through both sweeps.</p><pre><code class="language-julia hljs">        @stencil cells.wet[C] = cells.c[C] &gt; 0.5
         for sweep in 0:1
             d = mod(step+sweep, 2)+1
@@ -129,7 +130,7 @@ function main()
         end
 
         # Select the rows and columns of the current water cells.
-        @stencil cells.div[C] = (u[C+𝕚/2]-u[C-𝕚/2]+v[C+𝕛/2]-v[C-𝕛/2])/h
+        @stencil cells.div[C] = (u[C+ex/2]-u[C-ex/2]+v[C+ey/2]-v[C-ey/2])/h
         free = DofMap(reshape(view(cells.wet, C), 1, size(C)...))
         rhs = -Array(free(view(cells.div, C)))/dt
         fillzero!(cells.p)
@@ -201,4 +202,4 @@ end</code></pre><p>Extend the velocity two layers into the air. Each layer avera
         fillzero!(view(u, wall))
     end
     reflect_halos!(u, face, mesh, d)
-end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 03:24">Thursday 10 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../dam_break/">« Incompressible fluid flow</a><a class="docs-footer-nextpage" href="../rigid_body_contact/">Frictional contact with rigid body »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 03:35">Thursday 10 December 2026</span>. Using Julia version 1.13.4.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
