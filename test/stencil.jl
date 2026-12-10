@@ -151,3 +151,4 @@ end
 include("stencil/geometry.jl")
 include("stencil/grid.jl")
 include("stencil/broadcast.jl")
+include("stencil/matrix.jl")

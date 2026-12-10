@@ -152,6 +152,39 @@ own common range. The macro sees the array references written in the equation.
 For indexing inside a helper, supply a region or halo that covers the helper's
 reads. An ordinary `@views @.` update uses the normal array bounds checks.
 
+## Sparse assembly
+
+Use [`create_sparse_matrix`](@ref) to allocate the pattern from one whole-domain
+region and the allowed offsets between points in that region. Write coefficients with
+`@stencil_assemble`. This example adds the contribution of each interior face
+with coefficient `a[I]` to the cells on either side.
+
+```julia
+C = Region(Cell(), (4,))
+(ex,) = unitoffsets(C)
+F = Region(Face(1), C)
+a = fill(1.0, F)
+A = create_sparse_matrix(C, (0ex, -ex, ex); ndofs=1)
+I = interior(F)
+L, R = I-ex/2, I+ex/2
+@stencil_assemble begin
+    A[L, L] += a[I]
+    A[L, R] -= a[I]
+    A[R, L] -= a[I]
+    A[R, R] += a[I]
+end
+```
+
+`A[L, R]` pairs corresponding samples, so each face contributes to one entry
+in that selection. An entry outside the preallocated pattern raises an error.
+With multiple degrees of freedom, the right-hand side returns a local matrix
+(or a vector when one side has one degree of freedom). It is evaluated once
+per selected point, then all its components are written to the matrix.
+Use `fillzero!(A)` before reassembling with `+=`, and the
+[implicit utilities](implicit_utils.md) to select the free degrees of freedom
+and extract the system to solve.
+
 ```@docs
 Tesserae.Stencil.@stencil
+Tesserae.Stencil.@stencil_assemble
 ```
