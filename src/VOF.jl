@@ -143,9 +143,9 @@ end
 
 @inline function flux(displacement::T, fraction::AbstractArray{T, N}, donor::CartesianIndex{N}, axis::Integer) where {N, T<:AbstractFloat}
     check_flux(displacement, axis, N)
+    iszero(displacement) && return zero(T)
     c = fraction[donor]
     isfinite(c) || throw(ArgumentError("the donor fraction must be finite"))
-    iszero(displacement) && return zero(T)
     (c ≤ 0 || c ≥ 1) && return displacement*c
     reconstructed_flux(displacement, fraction, donor, c, axis)
 end
@@ -164,7 +164,7 @@ function flux!(out, I::Region, velocity, fraction::AbstractArray{T}, dt) where {
     ed = unitoffsets(I)[d]
     L = CartesianIndices(regionindices(fraction, I-ed/2))
     R = CartesianIndices(regionindices(fraction, I+ed/2))
-    scale = dt/I.frame.spacing
+    scale = T(dt/I.frame.spacing)
     broadcast!(view(out, I), view(velocity, I), L, R) do v, l, r
         λ = T(scale*v)
         flux(λ, fraction, λ > 0 ? l : r, d)
