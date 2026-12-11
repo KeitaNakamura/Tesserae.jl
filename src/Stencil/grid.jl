@@ -112,7 +112,6 @@ F = Region(faces[1])
 end
 
 Base.@constprop :aggressive function generate_grid(::Type{Array}, location::Location, ::Type{GridProp}, mesh::CartesianMesh{N}; halo::Integer=0) where {GridProp, N}
-    check_gridproperty(GridProp, eltype(mesh))
     location = canonical(location, N)
     region = Region(location, mesh)
     ax = storage_axes(region, halo)
@@ -121,10 +120,6 @@ Base.@constprop :aggressive function generate_grid(::Type{Array}, location::Loca
         collect(coordinate_axis(ax[d], isnodealigned(location, d), region.frame, d))
     end
     points = CartesianMesh(coordinate_axes, h, spacing_inv(mesh);block_size_log2=Val(block_size_log2(mesh)))
-    dims = map(length, ax)
     coordinates = StaggeredMesh(field_storage(points, ax, halo), region)
-    arrays = map(Base.tail(fieldtypes(GridProp))) do T
-        field_storage(fillzero!(Array{T}(undef, dims)), ax, halo)
-    end
-    StructArray{GridProp}((coordinates, arrays...))
+    generate_grid(Array, GridProp, coordinates)
 end

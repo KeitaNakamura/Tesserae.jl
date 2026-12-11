@@ -1,8 +1,8 @@
 module Stencil
 
 import ..Tesserae: boundaries, generate_grid, spacing, spacing_inv, volume, create_sparse_matrix
-using ..Tesserae: AbstractMesh, AbstractDevice, CartesianMesh, Vec, Grid, StructArray, check_gridproperty, get_mesh, block_size_log2, @_propagate_inbounds_meta
-using ..Tesserae: append_dofs!, node_dofs, check_matrix_entry_size, SparseMatrixBlockView, fillzero!
+using ..Tesserae: AbstractMesh, AbstractDevice, CartesianMesh, Vec, Grid, StructArray, get_mesh, block_size_log2, @_propagate_inbounds_meta
+using ..Tesserae: append_dofs!, node_dofs, check_matrix_entry_size, SparseMatrixBlockView
 using StaticArrays: SVector
 using SparseArrays: SparseMatrixCSC, sparse, rowvals, nonzeros, nzrange
 import Adapt, KernelAbstractions, StructArrays

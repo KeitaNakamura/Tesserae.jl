@@ -63,6 +63,12 @@ end
         @test Region(explicit) == region
         @test explicit.x == grid.x
         @test axes(explicit) == axes(grid)
+        Field = @NamedTuple{x::Vec{N, T}, q::T}
+        reused = generate_grid(Field, grid.x)
+        @test reused.x === grid.x
+        @test Region(reused) == region
+        @test axes(reused.q) == axes(grid.x)
+        @test all(iszero, reused.q)
     end
 end
 
