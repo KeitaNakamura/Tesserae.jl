@@ -4,7 +4,7 @@
 \partial_t\boldsymbol u+(\boldsymbol u\cdot\nabla)\boldsymbol u
 &amp;= -\nabla\pi+\rho^{-1}\nabla\cdot\boldsymbol\tau+\boldsymbol g, \\
 \boldsymbol\tau &amp;= \mu(\nabla\boldsymbol u+\nabla\boldsymbol u^\mathsf T).
-\end{aligned}\]</p><p>On the MAC grid, each face stores its normal velocity component (<code>vx</code> on vertical faces and <code>vy</code> on horizontal faces). Cell centers store the water volume fraction <code>c</code> and the kinematic pressure <span>$\pi=p/\rho$</span> (<code>cells.p</code>).</p><p>In each Weymouth–Yue sweep<sup class="footnote-reference"><a id="citeref-1" href="#footnote-1" class="footnote-ref">[1]</a><span class="footnote-preview" id="fn-1"></span></sup>, <code>VOF.flux!</code> uses a piecewise linear interface (PLIC) in partly filled upstream cells to find how much water crosses each face. After both sweeps, cells more than half full are marked wet for the pressure solve. Advection, viscosity and gravity give a provisional velocity. The pressure gradient corrects it to enforce zero divergence in wet cells, with atmospheric pressure set to zero at the neighboring air-cell centers<sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>.</p><pre><code class="language-julia hljs">using Tesserae
+\end{aligned}\]</p><p>On the MAC grid, each face stores its normal velocity component (<code>vx</code> on vertical faces and <code>vy</code> on horizontal faces). Cell centers store the water volume fraction <code>α</code> and the kinematic pressure <span>$\pi=p/\rho$</span> (<code>cells.p</code>).</p><p>In each Weymouth–Yue sweep<sup class="footnote-reference"><a id="citeref-1" href="#footnote-1" class="footnote-ref">[1]</a><span class="footnote-preview" id="fn-1"></span></sup>, <code>VOF.flux!</code> uses a piecewise linear interface (PLIC) in partly filled upstream cells to find how much water crosses each face. After both sweeps, cells more than half full are marked wet for the pressure solve. Advection, viscosity and gravity give a provisional velocity. The pressure gradient corrects it to enforce zero divergence in wet cells, with atmospheric pressure set to zero at the neighboring air-cell centers<sup class="footnote-reference"><a id="citeref-2" href="#footnote-2" class="footnote-ref">[2]</a><span class="footnote-preview" id="fn-2"></span></sup>.</p><pre><code class="language-julia hljs">using Tesserae
 using Tesserae: LazyRows, VOF
 using Tesserae.Stencil
 using LinearAlgebra
@@ -26,7 +26,7 @@ function main()
     # Cell and face properties
     CellProp = @NamedTuple begin
         x    :: Vec{2, Float64}
-        c    :: Float64
+        α    :: Float64
         wet  :: Bool
         p    :: Float64
         div  :: Float64
@@ -53,7 +53,7 @@ function main()
     # Multiply the horizontal and vertical lengths covered by water, in units of h.
     filled_fraction(extent, x) = clamp((extent-x)/h + 0.5, 0, 1)
     water_fraction(x) = filled_fraction(water_width, x[1]) * filled_fraction(water_height, x[2])
-    @stencil cells.c[C] = water_fraction(cells.x[C])
+    @stencil cells.α[C] = water_fraction(cells.x[C])
 
     # Assemble the negative Laplacian once. L and R are the cell centers half a step from each face.
     ex, ey = e = unitoffsets(C)
@@ -109,20 +109,20 @@ function main()
         @stencil vertices.τ[V] = μ*((vx[V+ey/2]-vx[V-ey/2])/h+(vy[V+ex/2]-vy[V-ex/2])/h)
 
         # Both sweeps use the starting wet mask for the directional velocity-divergence term.
-        @stencil cells.wet[C] = cells.c[C] &gt; 0.5
+        @stencil cells.wet[C] = cells.α[C] &gt; 0.5
         for sweep in 0:1
             d = mod(step+sweep, 2)+1 # Alternate x-first and y-first steps.
             face, ed = faces[d], e[d]
             F = Region(face)
             I = interior(F)
-            reflect_halos!(cells.c, cells, mesh)
-            VOF.flux!(face.Fw, I, face.v, cells.c, dt)
+            reflect_halos!(cells.α, cells, mesh)
+            VOF.flux!(face.Fw, I, face.v, cells.α, dt)
             fillzero!(view(face.Fw, boundaries(F, d)))
-            @stencil cells.c[C] += face.Fw[C-ed/2]-face.Fw[C+ed/2]+cells.wet[C]*(face.v[C+ed/2]-face.v[C-ed/2])*(dt/h)
+            @stencil cells.α[C] += face.Fw[C-ed/2]-face.Fw[C+ed/2]+cells.wet[C]*(face.v[C+ed/2]-face.v[C-ed/2])*(dt/h)
         end
 
         # Update the wet mask, then predict the velocity on faces touching water.
-        @stencil cells.wet[C] = cells.c[C] &gt; 0.5
+        @stencil cells.wet[C] = cells.α[C] &gt; 0.5
         for (i, face) in enumerate(faces)
             F = Region(face)
             I = interior(F)
@@ -156,7 +156,7 @@ function main()
             popfirst!(savepoints)
             openpvd(pvdfile; append=true) do pvd
                 openvtk(string(pvdfile, step), mesh) do vtk
-                    vtk[&quot;Water fraction&quot;] = cells.c[C]
+                    vtk[&quot;Water fraction&quot;] = cells.α[C]
                     vtk[&quot;Pressure (Pa)&quot;] = ρ*cells.p[C]
                     pvd[time] = vtk
                 end
@@ -204,4 +204,4 @@ function extend_velocity!(face, mesh, d)
         fillzero!(view(face.v, boundaries(F, d)))
     end
     reflect_halos!(face.v, face, mesh, d)
-end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../heat/">« Heat problem using FEM</a><a class="docs-footer-nextpage" href="../../manual/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 15:13">Thursday 10 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../heat/">« Heat problem using FEM</a><a class="docs-footer-nextpage" href="../../manual/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Friday 11 December 2026 02:16">Friday 11 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
