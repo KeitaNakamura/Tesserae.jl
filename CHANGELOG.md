@@ -29,7 +29,8 @@ All notable changes to Tesserae.jl will be documented in this file.
   matrix, reducing it through the `DofMap`'s Boolean mask. A `BlockDofMap` works
   the same way, so a monolithic block system reduces on the device too, and a
   single block view reduces through the per-field maps.
-- Added PLIC interface geometry and geometric VOF fluxes.
+- Added PLIC interface geometry, geometric VOF fluxes and a one-phase
+  finite-volume dam-break tutorial.
 
 ### Performance
 
