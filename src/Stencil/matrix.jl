@@ -1,7 +1,6 @@
 using KernelAbstractions: @index
 using Base.Checked: checked_mul
 using LinearAlgebra: Transpose, Adjoint
-using SparseArrays: issparse
 
 """
     create_sparse_matrix(region::Region, offsets; ndofs)
@@ -52,48 +51,76 @@ function matrix_dofs(A, rows, columns)
     nr, nc, LinearIndices(row_size), LinearIndices(column_size)
 end
 
-function matrix_values(A::AbstractMatrix)
-    storage = matrix_parent(A)
-    storage === A || return matrix_values(storage)
-    issparse(A) && throw(ArgumentError("unsupported sparse matrix storage: $(typeof(A))"))
-    vec(A)
+# Looking up a slot in this matrix never inserts a missing CSC entry.
+struct CSCSlots{A<:SparseMatrixCSC} <: AbstractMatrix{Int}
+    matrix::A
 end
-matrix_values(A::SparseMatrixCSC) = nonzeros(A)
-matrix_values(A::Transpose{<:Any,<:AbstractMatrix}) = vec(transpose(matrix_values(parent(A))))
-matrix_values(A::Adjoint{<:Any,<:AbstractMatrix}) = vec(adjoint(matrix_values(parent(A))))
-function matrix_slot(A::AbstractMatrix, i, j)
-    storage = matrix_parent(A)
-    storage === A && return LinearIndices(A)[i, j]
-    rows, columns = matrix_parent_indices(A)
-    matrix_slot(storage, mapped_index(rows, i), mapped_index(columns, j))
-end
-
-function matrix_slot(A::SparseMatrixCSC, i, j)
+Base.size(slots::CSCSlots) = size(slots.matrix)
+function Base.getindex(slots::CSCSlots, i::Int, j::Int)
+    A = slots.matrix
     entries = nzrange(A, j)
     k = searchsortedfirst(rowvals(A), i, first(entries), last(entries), Base.Order.Forward)
     k ≤ last(entries) && rowvals(A)[k] == i || throw(ArgumentError("matrix entry ($i, $j) is absent from the fixed sparse pattern"))
     k
 end
 
-matrix_slot(A::Union{Transpose{T,M}, Adjoint{T,M}}, i, j) where {T,M<:AbstractMatrix} = matrix_slot(parent(A), j, i)
+# Each slot indexes the same values vector that the assembly kernel writes.
+assembly_storage(A::DenseArray) = vec(A), LinearIndices(A), false
+assembly_storage(A::SparseMatrixCSC) = nonzeros(A), CSCSlots(A), false
+assembly_storage(A) = throw(ArgumentError("unsupported stencil assembly storage: $(typeof(A))"))
+function assembly_storage(A::Union{SubArray,SparseMatrixBlockView})
+    values, slots, indirect = assembly_storage(parent(A))
+    indices = parentindices(A)
+    indirect |= any(i -> !(i isa Union{Integer,AbstractUnitRange}), indices)
+    values, (@inbounds view(slots, indices...)), indirect
+end
+function assembly_storage(A::Union{Transpose,Adjoint})
+    values, slots, indirect = assembly_storage(parent(A))
+    wrap = A isa Adjoint ? adjoint : transpose
+    vec(wrap(values)), transpose(slots), indirect
+end
+function assembly_storage(A::OffsetArray)
+    values, slots, indirect = assembly_storage(parent(A))
+    values, OffsetArray(slots, axes(A)), indirect
+end
+function assembly_storage(A::Base.ReshapedArray)
+    values, slots, indirect = assembly_storage(parent(A))
+    values, reshape(slots, size(A)), indirect
+end
+function assembly_storage(A::PermutedDimsArray{T,N,perm}) where {T,N,perm}
+    values, slots, indirect = assembly_storage(parent(A))
+    values, PermutedDimsArray(slots, perm), indirect
+end
 
-function matrix_slots!(buffer, A, row_nodes, column_nodes, nr, nc)
+@inline function assembly_slot(entries, row, column, dof, nr, nc)
+    i = first(axes(entries, 1)) + nr*(row-1) + (dof[1]-1)
+    j = first(axes(entries, 2)) + nc*(column-1) + (dof[2]-1)
+    @inbounds entries[i, j]
+end
+
+function matrix_slots!(buffer, values, entries, row_nodes, column_nodes, nr, nc)
     dims = (nr*nc, size(row_nodes)...)
     slots = if isnothing(buffer)
-        Array{Int}(undef, dims)
+        similar(values, Int, dims)
     else
         count = checked_mul(checked_mul(nr, nc), length(row_nodes))
         length(buffer) < count && resize!(buffer, count)
         reshape(view(buffer, 1:count), dims)
     end
-    k = 0
-    @inbounds for K in CartesianIndices(row_nodes), b in 1:nc, a in 1:nr
-        i = nr*(row_nodes[K]-1)+a
-        j = nc*(column_nodes[K]-1)+b
-        k += 1
-        slots[k] = matrix_slot(A, i, j)
-    end
+    dofs = vec(CartesianIndices((nr, nc)))
+    rows = reshape(row_nodes, 1, size(row_nodes)...)
+    columns = reshape(column_nodes, 1, size(column_nodes)...)
+    slots .= assembly_slot.(Ref(entries), rows, columns, dofs, nr, nc)
     slots
+end
+
+function check_assembly_slots(slots, row_nodes)
+    owners = Dict{Int,Int}()
+    for K in CartesianIndices(row_nodes), c in axes(slots, 1)
+        owner = row_nodes[K]
+        get!(owners, slots[c, K], owner) == owner ||
+            throw(ArgumentError("distinct points in one assembly equation write to the same matrix entry"))
+    end
 end
 
 # Validate the effective paired selection before writing. Region bounds and
@@ -108,15 +135,12 @@ function stencil_assemble!(op, A::AbstractMatrix, rows::Region{N}, columns::Regi
     bounds = restrict(restrict(available(row_operand), column_operand), checked)
     any(isempty, bounds) && return A
     row_nodes, column_nodes = lower(row_operand, bounds), lower(column_operand, bounds)
-    values = matrix_values(A)
+    values, entries, indirect = assembly_storage(A)
     backend = KernelAbstractions.get_backend(values)
-    if backend isa KernelAbstractions.CPU
-        slots = matrix_slots!(buffer, A, row_nodes, column_nodes, nr, nc)
-    else
-        host_slots = matrix_slots!(nothing, A, row_nodes, column_nodes, nr, nc)
-        slots = similar(values, Int, size(host_slots))
-        copyto!(slots, host_slots)
-    end
+    cpu = backend isa KernelAbstractions.CPU
+    entries = cpu ? entries : Adapt.adapt(backend, entries)
+    slots = matrix_slots!(cpu ? buffer : nothing, values, entries, row_nodes, column_nodes, nr, nc)
+    indirect && check_assembly_slots(cpu ? slots : Array(slots), row_nodes)
     args = map(x -> lower(x, bounds), checked.args)
     expression = Broadcast.Broadcasted(checked.f, args, axes(row_nodes))
     assemble_entries!(backend, values, slots, expression, op, nr, nc)
@@ -170,10 +194,11 @@ end
         equations...
     end
 
-Assemble the coefficient for each pair of corresponding points in `rows` and
-`columns`. The regions must have the same shape, and the corresponding matrix
-entries must exist in the sparse pattern.
+Assemble corresponding points in `rows` and `columns` into a dense matrix, a
+`SparseMatrixCSC`, or a view of either. The regions must have the same shape.
+For CSC storage, each selected entry must exist in the sparse pattern.
 Equations execute in order and use the common valid range of `@stencil`.
+Within one equation, distinct points must write to distinct matrix entries.
 
 Use `=`, `+=` or `-=` to set, add or subtract coefficients. For multiple degrees
 of freedom, supply a local matrix at each point, or a vector if one side has

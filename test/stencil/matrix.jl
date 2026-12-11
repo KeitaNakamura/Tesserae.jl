@@ -156,6 +156,47 @@ end
     end
 end
 
+@testset "Assembly views reject only conflicting writes" begin
+    C = Region(Cell(), (4,))
+    (e,) = unitoffsets(C)
+    rows = [1, 1, 2, 2]
+    for matrix in (zeros(2, 2), sparse(ones(2, 2)))
+        fillzero!(matrix)
+        distinct = view(matrix, rows, [1, 2, 1, 2])
+        for target in (distinct, OffsetArray(distinct, -2, 3))
+            @stencil_assemble begin
+                target[C, C] = 1
+                target[C, C] += 2
+            end
+            @test matrix == fill(3, 2, 2)
+        end
+        repeated = view(matrix, rows, rows)
+        for target in (repeated, transpose(repeated), OffsetArray(repeated, -2, 3))
+            @test_throws ArgumentError @stencil_assemble target[C, C] += 1
+            @test matrix == fill(3, 2, 2)
+        end
+        source = ones(4)
+        @stencil_assemble repeated[C, C] += source[C+3e]
+        @test matrix == [4 3; 3 3]
+        # Two components at the same point execute sequentially.
+        D = Region(Cell(), (2,))
+        block = view(matrix, rows, :)
+        increment = Vec(2.0, 3.0)
+        @stencil_assemble block[D, D] += $Ref(increment)
+        @test matrix == [9 3; 3 8]
+        overlapping = view(matrix, [1, 2, 2, 1], [1, 1])
+        @test_throws ArgumentError @stencil_assemble overlapping[D, D] += $Ref(increment)
+        @test matrix == [9 3; 3 8]
+    end
+    @test_throws ArgumentError @stencil_assemble Diagonal(zeros(4))[C, C] = 1
+
+    D = Region(Cell(), (2,))
+    blocks = create_block_sparse_matrix(BSpline(Linear()), CartesianMesh(1.0, (0, 1)); ndofs=(1, 1))
+    @test_throws ArgumentError @stencil_assemble blocks[D, D] = 7
+    @stencil_assemble blocks[2, 1][D, D] = 3
+    @test parent(blocks) == [0 0 0 0; 0 0 0 0; 3 0 0 0; 0 3 0 0]
+end
+
 @testset "Common reads, order and fixed-pattern errors" begin
     C = Region(Cell(), (4, 3))
     ex, ey = unitoffsets(C)
