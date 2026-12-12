@@ -69,10 +69,11 @@ end
         end
         @test_throws ArgumentError VOF.myc_direction(field, center)
     end
-    # Independent oblique reference from Basilisk's myc2d.h (column-major samples).
-    samples = Vec(0.125, 0.75, 0.3125, 0.1875, 0.8125, 0.0625, 0.375, 0.75, 1.0)
-    @test VOF.myc_direction(samples, Val(2)) ≈ Vec(-0.375, -0.625) atol=64eps(Float64)
-    @test_throws DimensionMismatch VOF.myc_direction(samples, Val(3))
+    # Independent oblique reference from Basilisk's myc2d.h.
+    samples = [0.125   0.1875  0.375
+               0.75    0.8125  0.75
+               0.3125  0.0625  1.0]
+    @test VOF.myc_direction(samples, CartesianIndex(2, 2)) ≈ Vec(-0.375, -0.625) atol=64eps(Float64)
 end
 
 @testset "VOF face fluxes" begin

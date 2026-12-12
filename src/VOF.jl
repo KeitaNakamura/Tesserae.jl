@@ -62,14 +62,6 @@ end
     end)
 end
 
-# Unconditional MYC estimate from finite samples, independent of phase handling.
-function myc_direction(values::Vec{M, T}, ::Val{N}) where {M, T<:AbstractFloat, N}
-    N in (2, 3) || throw(ArgumentError("MYC supports two or three dimensions"))
-    M == 3^N || throw(DimensionMismatch("MYC requires a 3×3 or 3×3×3 neighborhood"))
-    field = reshape(values, ntuple(_ -> 3, Val(N)))
-    myc_direction(field, CartesianIndex(ntuple(_ -> 2, Val(N))))
-end
-
 """
     myc_normal(fraction, I)
 
