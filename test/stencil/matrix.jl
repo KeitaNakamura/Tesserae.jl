@@ -61,6 +61,14 @@ end
     @test diag(matrix, 1) == [1, 2, 3]
     @stencil_assemble matrix[cells, cells+4e] = error("empty selection evaluated")
 
+    D = Region(Cell(), (2,))
+    v = OffsetArray([10, 20], 0:1)
+    for A in (zeros(4, 2), sparse(ones(4, 2)))
+        fillzero!(A)
+        @stencil_assemble A[D, D] = $Ref(v)
+        @test A == [10 0; 20 0; 0 10; 0 20]
+    end
+
     C = Region(Cell(), (4, 3))
     ex, ey = unitoffsets(C)
     source = reshape(collect(1:prod(size(C))), size(C))
@@ -87,6 +95,13 @@ end
     values = nonzeros(diagonal)
     @stencil_assemble diagonal[reversed, reversed] = values[C]
     @test diag(diagonal) == [4, 3, 2, 1]
+
+    D = Region(Cell(), (2,))
+    A = diagm([1, 2, 3, 4])
+    blocks = [view(A, 3:4, 3:4), view(A, 1:2, 1:2)]
+    saved = copy.(blocks)
+    @stencil_assemble A[D, D] = saved[D]
+    @test A == Diagonal([3, 4, 1, 2])
 
     block(x) = Mat{2, 2}((x, 2x, 3x, 4x))
     for op in (identity, +, -)

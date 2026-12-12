@@ -151,6 +151,7 @@ end
 @noinline function assemble_entries!(backend, values, slots, expression, op, nr, nc)
     # Slots can reorder writes even when the input is the values array itself.
     destination = @inbounds view(values, slots)
+    # Broadcast.preprocess cannot detect views stored inside an array of blocks.
     expression = Broadcast.preprocess(destination, expression)
     assemble_entries_kernel!(backend)(values, slots, expression, op, nr, nc; ndrange=map(length, axes(expression)))
 end
@@ -159,9 +160,8 @@ KernelAbstractions.@kernel function assemble_entries_kernel!(values, slots, expr
     I = @index(Global, Cartesian)
     value = expression[I]
     @inline check_matrix_entry_size(value, nr, nc)
-    @inbounds for c in 1:length(value)
+    @inbounds for (c, component) in enumerate(value)
         k = slots[c, Tuple(I)...]
-        component = value[c]
         values[k] = op === identity ? component : op(values[k], component)
     end
 end
@@ -203,6 +203,9 @@ Within one equation, distinct points must write to distinct matrix entries.
 Use `=`, `+=` or `-=` to set, add or subtract coefficients. For multiple degrees
 of freedom, supply a local matrix at each point, or a vector if one side has
 one degree of freedom.
+Before assembly, copy any local matrix or vector that overlaps the entries
+written to `A`. Otherwise, the right-hand side may read values already
+overwritten during assembly.
 """
 macro stencil_assemble(ex)
     ex isa Expr && ex.head === :block || return esc(assembly_equations(ex, __source__))
