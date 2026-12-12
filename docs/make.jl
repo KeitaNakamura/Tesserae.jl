@@ -35,6 +35,9 @@ makedocs(;
             "FEM" => [
                 "tutorials/heat.md"
             ],
+            "FVM" => [
+                "Dam break" => "tutorials/fvm_dam_break.md"
+            ],
         ],
         "Manual" => [
             "Overview" => "manual.md"
@@ -52,6 +55,8 @@ makedocs(;
             ]
             "Advanced methods" => [
                 "implicit_utils.md"
+                "stencil.md"
+                "vof.md"
                 "fem.md"
                 "iga.md"
             ]
