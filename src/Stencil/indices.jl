@@ -50,7 +50,7 @@ function Base.view(A::OffsetArray, r::Region)
     native_view(A, Base.to_indices(A, (r,)))
 end
 
-function Base.view(A::StructArray{T}, r::Region) where {T}
+function Base.view(A::StructArray{T}, r::Union{Region,AbstractVector{<:Region}}) where {T}
     StructArray{T}(map(field -> view(field, r), StructArrays.components(A)))
 end
 

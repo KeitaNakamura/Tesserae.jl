@@ -85,7 +85,12 @@ end
         for d in 1:3
             aligned = Tesserae.Stencil.isnodealigned(R.location, d)
             aligned || continue
-            L, U = boundaries(R, d)
+            B = boundaries(R, d)
+            walls = view(grid, B)
+            @test walls.x == grid.x[B]
+            walls.p .= d
+            @test all(==(d), grid.p[B])
+            L, U = B
             lower = getindex.(grid.x[L], d)
             upper = getindex.(grid.x[U], d)
             @test all(x -> isapprox(x, first(mesh.axes[d]);atol=8eps(Float64)), lower)
