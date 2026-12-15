@@ -9,6 +9,7 @@ so both control points and weights are transformed.
 function elevate(net::ControlNet{dim, pdim, T}, degree::Int; direction::Int) where {dim, pdim, T}
     check_parametric_direction(direction, pdim)
     axis = net.axes[direction]
+    isnan(last(axis.knot_vector)) && throw(ArgumentError("knot vector must not contain NaN"))
     axis_new = elevate(axis, degree)
     axis_new == axis && return net
     points = elevate_values(homogeneous_points(net), axis, axis_new, direction)
@@ -72,8 +73,6 @@ function elevate(axis::BSplineAxis{T}, degree::Int) where {T}
 end
 
 function elevate_values(values::Array{S, N}, axis_old::BSplineAxis{T}, axis_new::BSplineAxis{T}, direction::Int) where {S, N, T}
-    axis_new == elevate(axis_old, axis_new.degree) || throw(ArgumentError("new axis must be the elevated old axis"))
-
     p_old = axis_old.degree
     p_new = axis_new.degree
     dp = p_new - p_old
@@ -84,14 +83,6 @@ function elevate_values(values::Array{S, N}, axis_old::BSplineAxis{T}, axis_new:
     n_new = nbasis(axis_new)
     multiplicities = knot_multiplicities(knots_old)
     nspans = length(multiplicities) - 1
-
-    # β[span] is the old control index at the left end of each nonzero span,
-    # written as a zero-based offset to match the degree-elevation formulas.
-    β = Vector{Int}(undef, nspans)
-    β[1] = 0
-    for span in 2:nspans
-        β[span] = β[span-1] + multiplicities[span][2]
-    end
 
     # Scaling between old and elevated divided differences.
     α = Vector{T}(undef, order)
@@ -125,23 +116,19 @@ function elevate_values(values::Array{S, N}, axis_old::BSplineAxis{T}, axis_new:
                 end
             end
 
-            # Boundary divided differences at each span start.
+            # Set the boundary differences and repeat the highest one over the inserted rows.
+            old_start = new_start = 1
             for span in 1:nspans
-                i_old = β[span] + 1
-                i_new = β[span] + (span - 1) * dp + 1
                 multiplicity = multiplicities[span][2]
                 for d in (order-multiplicity+1):order
-                    Q[i_new, d] = α[d] * P[i_old, d]
+                    Q[new_start, d] = α[d] * P[old_start, d]
                 end
-            end
-
-            # Each elevated span receives `dp` repeated highest-order boundary
-            # values before the remaining divided differences are reconstructed.
-            for span in 1:nspans
-                i_new = β[span] + (span - 1) * dp + 1
                 for offset in 1:dp
-                    Q[i_new+offset, order] = Q[i_new, order]
+                    Q[new_start+offset, order] = Q[new_start, order]
                 end
+                next_multiplicity = multiplicities[span+1][2]
+                old_start += next_multiplicity
+                new_start += next_multiplicity + dp
             end
 
             # Reconstruct lower-order divided differences from right to left. The

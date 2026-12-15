@@ -76,8 +76,11 @@ end
 # Take the union of knot values and keep the larger multiplicity, giving the
 # common knot vector both axes can be refined to.
 function merge_knot_vectors(left::Vector{T}, right::Vector{T}) where {T}
+    combined = sort!(vcat(left, right))
     knots = T[]
-    for knot in sort(unique(vcat(left, right)))
+    for i in eachindex(combined)
+        knot = combined[i]
+        i < length(combined) && knot == combined[i+1] && continue
         multiplicity = max(count(==(knot), left), count(==(knot), right))
         append!(knots, fill(knot, multiplicity))
     end
