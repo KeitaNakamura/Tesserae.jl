@@ -70,6 +70,8 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test_throws ArgumentError Tesserae.NURBS.arc(Vec(0.0, 0.0), 1.0, 0.0, 0.0)
 
         # A full circle is represented as four rational quadratic arc segments.
+        circle32 = Tesserae.NURBS.circle(Vec(0.0f0, 0.0f0), 1.0f0)
+        @test Tesserae.NURBS.evaluate(circle32, Vec(0.25f0)) ≈ Vec(0.0f0, 1.0f0)
         generated_circle = Tesserae.NURBS.circle(Vec(0.0, 0.0), 1.0)
         @test nurbs_test_degrees(generated_circle) == (nurbs_test_quadratic,)
         @test nurbs_test_knot_vectors(generated_circle) == ([0.0,0.0,0.0,0.25,0.25,0.5,0.5,0.75,0.75,1.0,1.0,1.0],)
@@ -449,6 +451,7 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test swept_curve.weights[:,1] == curve_weights
         @test swept_curve.weights[:,end] == curve_weights
         @test_throws ArgumentError Tesserae.NURBS.sweep(curve_control, Vec(0.0,2.0); nspans=0)
+        @test_throws ArgumentError("degree must be positive") Tesserae.NURBS.sweep(curve_control, Vec(0.0,2.0); degree=0)
 
         weighted_boundary = Tesserae.NURBS.boundaries(swept_curve, 2, -1)
         @test weighted_boundary.points == curve_controlpoints
@@ -547,5 +550,9 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test revolved_surface.points[2,2] ≈ Vec(1.0, 1.0, 2.0)
         @test revolved_surface.weights[1,:] ≈ [1.0, √2/2, 1.0, √2/2, 1.0, √2/2, 1.0, √2/2, 1.0]
         @test_throws ArgumentError Tesserae.NURBS.revolve(line_control, Vec(0.0,0.0,0.0), Vec(0.0,0.0,0.0))
+        N = Tesserae.NURBS
+        line32 = N.line(Vec(1.0f0,0.0f0,0.0f0), Vec(1.0f0,0.0f0,2.0f0))
+        revolved32 = N.revolve(line32, Vec(0.0f0,0.0f0,0.0f0), Vec(0.0f0,0.0f0,1.0f0), Float32(2π))
+        @test N.evaluate(revolved32, Vec(0.5f0,0.25f0)) ≈ Vec(0.0f0,1.0f0,1.0f0)
     end
 end

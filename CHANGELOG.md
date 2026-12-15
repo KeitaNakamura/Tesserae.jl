@@ -49,6 +49,9 @@ All notable changes to Tesserae.jl will be documented in this file.
 - CPU no-op transfers of sparse grids retain their shared particle-tracking
   cache, so alternating updates through the original and transferred objects
   cannot leave stale block numbering.
+- NURBS knot insertion preserves small interpolation coefficients and treats
+  signed zeros as the same knot. Boundary extraction handles unclamped knots,
+  and full-turn arcs and revolutions accept Float32 angles.
 - GPU atomic writes now handle one-component tensors without losing the
   component axis in their flattened storage.
 - FEM and IGA basis weights now reject derivative orders above `Order(1)`
