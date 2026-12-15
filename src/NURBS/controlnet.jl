@@ -26,11 +26,19 @@ function homogeneous_points(net::ControlNet{dim, pdim, T}) where {dim, pdim, T}
     end
 end
 
+function cartesian_control_point(weighted_point::Vec, weight)
+    if iszero(weight)
+        iszero(weighted_point) || throw(ArgumentError("a nonzero weighted control point with zero weight cannot be represented"))
+        return weighted_point
+    end
+    weighted_point / weight
+end
+
 function rational_control_net(axes::Axes, points::Array{Vec{hdim, T}, pdim}) where {hdim, pdim, T, Axes <: NTuple{pdim, BSplineAxis{T}}}
     weights = map(point -> point[hdim], points)
-    control_points = map(points) do point
-        weight = point[hdim]
-        Vec(ntuple(i -> point[i] / weight, Val(hdim - 1)))
+    control_points = map(points, weights) do point, weight
+        weighted_point = Vec(ntuple(i -> point[i], Val(hdim - 1)))
+        cartesian_control_point(weighted_point, weight)
     end
     ControlNet(axes, control_points, weights)
 end
@@ -118,14 +126,38 @@ end
 Extract one boundary control net. `direction` is the fixed parametric
 direction; `side` is -1 for the lower end and +1 for the upper end.
 """
-function boundaries(net::ControlNet{dim, pdim}, direction::Int, side::Int) where {dim, pdim}
+function boundaries(net::ControlNet{dim, pdim, T}, direction::Int, side::Int) where {dim, pdim, T}
     2 ≤ pdim ≤ 3 || throw(ArgumentError("boundaries supports surfaces and volumes"))
-    1 ≤ direction ≤ pdim || throw(ArgumentError("direction must be between 1 and the parametric dimension"))
+    check_parametric_direction(direction, pdim)
     (side == -1 || side == 1) || throw(ArgumentError("side must be -1 or +1"))
 
-    fixed = side == -1 ? firstindex(net.points, direction) : lastindex(net.points, direction)
+    axis = net.axes[direction]
+    knots = axis.knot_vector
+    p = axis.degree
+    remaining_axes = dropat(net.axes, direction)
+    if side == -1
+        ξ = knots[p+1]
+        knots[1] == ξ < knots[p+2] && return control_net_slice(net, remaining_axes, direction, 1)
+    else
+        ξ = knots[end-p]
+        knots[end-p-1] < ξ == knots[end] && return control_net_slice(net, remaining_axes, direction, size(net.points, direction))
+    end
 
-    control_net_slice(net, dropat(net.axes, direction), direction, fixed)
+    # Fix one tensor-product coordinate in homogeneous coordinates.
+    indices, values = active_basis(axis, ξ)
+    points = zeros(Vec{dim,T}, map(nbasis, remaining_axes))
+    weights = zeros(T, size(points))
+    for (i, value) in zip(indices, values)
+        iszero(value) && continue
+        slice_points = selectdim(net.points, direction, i)
+        slice_weights = selectdim(net.weights, direction, i)
+        @. points += (value * slice_weights) * slice_points
+        @. weights += value * slice_weights
+    end
+    for i in eachindex(points, weights)
+        points[i] = cartesian_control_point(points[i], weights[i])
+    end
+    ControlNet(remaining_axes, points, weights)
 end
 
 # Build a ControlNet from one directional slice of local tensor-product arrays.

@@ -99,7 +99,6 @@ end
 function arc_from_axes(center::Vec{dim}, radius::Real, θ₀::Real, θ₁::Real, xaxis::Vec{dim}, yaxis::Vec{dim}) where {dim}
     radius > 0 || throw(ArgumentError("arc radius must be positive"))
     θ = θ₁ - θ₀
-    0 < abs(θ)/2 ≤ π || throw(ArgumentError("arc angle must be in (0, 2π]"))
     unit = arcunit(θ)
     x =  cos(θ₀) * xaxis + sin(θ₀) * yaxis
     y = -sin(θ₀) * xaxis + cos(θ₀) * yaxis

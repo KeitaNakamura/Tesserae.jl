@@ -70,6 +70,8 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test_throws ArgumentError Tesserae.NURBS.arc(Vec(0.0, 0.0), 1.0, 0.0, 0.0)
 
         # A full circle is represented as four rational quadratic arc segments.
+        circle32 = Tesserae.NURBS.circle(Vec(0.0f0, 0.0f0), 1.0f0)
+        @test Tesserae.NURBS.evaluate(circle32, Vec(0.25f0)) ≈ Vec(0.0f0, 1.0f0)
         generated_circle = Tesserae.NURBS.circle(Vec(0.0, 0.0), 1.0)
         @test nurbs_test_degrees(generated_circle) == (nurbs_test_quadratic,)
         @test nurbs_test_knot_vectors(generated_circle) == ([0.0,0.0,0.0,0.25,0.25,0.5,0.5,0.75,0.75,1.0,1.0,1.0],)
@@ -154,17 +156,66 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test nurbs_test_knot_vectors(surface_boundaries[1]) == (surface_knots[2],)
         @test_throws ArgumentError Tesserae.NURBS.boundaries(surface_control, 3, -1)
         @test_throws ArgumentError Tesserae.NURBS.boundaries(surface_control, 1, 0)
+
+        N = Tesserae.NURBS
+        u = N.open_bspline_axis(1, 1)
+        v = N.BSplineAxis(2, collect(0.0:7.0))
+        points = [Vec(Float64(i), Float64(j)) for i in 1:2, j in 1:5]
+        weights = [Float64(i+j) for i in 1:2, j in 1:5]
+        surface = N.ControlNet((u, v), points, weights)
+        for (side, endpoint) in zip((-1, 1), N.domain(v))
+            boundary = N.boundaries(surface, 2, side)
+            @test boundary.axes == (u,)
+            @test N.evaluate(boundary, Vec(0.4)) ≈ N.evaluate(surface, Vec(0.4, endpoint))
+        end
+
+        zero_weights = copy(weights)
+        zero_weights[1, :] .= 0
+        surface_with_zero_weights = N.ControlNet((u, v), points, zero_weights)
+        for (side, endpoint) in zip((-1, 1), N.domain(v))
+            boundary = N.boundaries(surface_with_zero_weights, 2, side)
+            @test iszero(boundary.weights[1])
+            @test N.evaluate(boundary, Vec(0.4)) ≈ N.evaluate(surface_with_zero_weights, Vec(0.4, endpoint))
+        end
+
+        repeated = N.BSplineAxis(2, [0.0,0.0,0.0,1.0,2.0,2.0,3.0,4.0])
+        surface_with_repeated_end = N.ControlNet((u, repeated), points)
+        @test N.evaluate(surface_with_repeated_end, Vec(0.5, 2.0)) ≈ Vec(1.5, 4.0)
+        @test N.evaluate(N.boundaries(surface_with_repeated_end, 2, 1), Vec(0.5)) ≈ Vec(1.5, 4.0)
+
+        signed_weights = ones(size(weights))
+        signed_weights[1, 2] = -1.0
+        signed_surface = N.ControlNet((u, v), points, signed_weights)
+        @test_throws ArgumentError("a nonzero weighted control point with zero weight cannot be represented") N.boundaries(signed_surface, 2, -1)
     end
 
     @testset "Basis utilities" begin
-        # Dense basis matrices are filled only on the active basis-function
-        # columns, but each row still forms a partition of unity.
-        axis = Tesserae.NURBS.BSplineAxis(nurbs_test_linear, [0.0,0.0,0.5,1.0,1.0])
-        basis_values = Tesserae.NURBS.basis_matrix(axis, [0.0, 0.25, 0.5, 0.75, 1.0])
-        @test size(basis_values) == (5, 3)
-        @test vec(sum(basis_values; dims=2)) ≈ ones(5)
-        @test basis_values[1,:] ≈ [1.0, 0.0, 0.0]
-        @test basis_values[end,:] ≈ [0.0, 0.0, 1.0]
+        N = Tesserae.NURBS
+        axis = N.BSplineAxis(2, [-1.0,-1.0,-1.0,0.0,1.0,1.0,1.0])
+        target = N.BSplineAxis(2, [-1.0,-1.0,-1.0,-0.0,0.0,1.0,1.0,1.0])
+        @test merge(axis, target) == target
+        curve = N.ControlNet((axis,), [Vec(0.0),Vec(1.0),Vec(4.0),Vec(9.0)])
+        for refined in (N.insert_knot(curve, -0.0; direction=1), N.refineto(curve, target; direction=1))
+            @test refined.axes == (target,)
+            @test N.evaluate(refined, Vec(-0.0)) == N.evaluate(curve, Vec(0.0))
+        end
+        for piece in split(curve, 1, -0.0)
+            @test N.evaluate(piece, Vec(0.0)) == N.evaluate(curve, Vec(0.0))
+        end
+        mixed = N.refineto(curve, target; direction=1)
+        for cut in (-0.0, 0.0)
+            left, right = split(mixed, 1, cut)
+            @test N.evaluate(left, Vec(-0.5)) == N.evaluate(curve, Vec(-0.5))
+            @test N.evaluate(right, Vec(0.5)) == N.evaluate(curve, Vec(0.5))
+        end
+
+        axis = N.BSplineAxis(nurbs_test_linear, [0.0,0.0,0.5,1.0,1.0])
+        for ξ in (0.25, 0.5, 0.75)
+            _, values = N.active_basis(axis, ξ)
+            @test sum(values) ≈ 1.0
+        end
+        @test N.active_basis(axis, 0.0) == (1:2, [1.0, 0.0])
+        @test N.active_basis(axis, 1.0) == (2:3, [0.0, 1.0])
 
         # Tuple-index helpers should reject impossible parametric directions.
         @test Tesserae.NURBS.dropat((:u, :v, :w), 2) == (:u, :w)
@@ -172,6 +223,47 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
     end
 
     @testset "Refinement" begin
+        N = Tesserae.NURBS
+        axis = N.BSplineAxis(1, [0.0,0.0,0.5,1.0,1.0])
+        curve = N.ControlNet((axis,), [Vec(0.1), Vec(0.2), Vec(0.3)], [0.0,0.1,0.7])
+        target = N.BSplineAxis(1, copy(axis.knot_vector))
+        same_axis = N.refineto(curve, target; direction=1)
+        @test same_axis.axes[1] === target
+        for unchanged in (N.insert_knot(curve, Float64[]; direction=1), same_axis)
+            @test (unchanged.points, unchanged.weights) == (curve.points, curve.weights)
+            @test unchanged.points !== curve.points && unchanged.weights !== curve.weights
+        end
+        for (piece, ξ) in zip(split(curve, 1, 0.5), (0.25, 0.75))
+            @test N.evaluate(piece, Vec(ξ)) == N.evaluate(curve, Vec(ξ))
+            @test !Base.mightalias(piece.points, curve.points) && !Base.mightalias(piece.weights, curve.weights)
+        end
+
+        for piece in (N.insert_knot(curve, 0.75; direction=1),
+                      N.elevate(curve, 2; direction=1), first(split(curve, 1, 0.75)))
+            @test N.evaluate(piece, Vec(0.25)) ≈ N.evaluate(curve, Vec(0.25))
+        end
+
+        constant_spans = N.ControlNet((N.BSplineAxis(0, [0.0, 0.5, 1.0]),),
+                                      [Vec(2.0), Vec(3.0)], [0.5, 0.75])
+        for cut in (0.25, 0.5, 0.75)
+            left, right = split(constant_spans, 1, cut)
+            @test (N.domain(left, 1), N.domain(right, 1)) == ((0.0, cut), (cut, 1.0))
+            for (piece, ξ) in ((left, cut/2), (right, cut), (right, (cut+1)/2))
+                @test N.evaluate(piece, Vec(ξ)) == N.evaluate(constant_spans, Vec(ξ))
+            end
+        end
+
+        # The small coefficient contributes exactly one at the inserted knot.
+        δ = eps(Float64)/16
+        axis = N.BSplineAxis(1, [-1.0,-1.0,0.0,0.0])
+        curve = N.ControlNet((axis,), [Vec(inv(δ)), Vec(0.0)])
+        refined = N.insert_knot(curve, -δ; direction=1)
+        @test N.evaluate(refined, Vec(-δ)) ≈ Vec(1.0)
+
+        # Keep a finite control point when rounded products cancel signed weights.
+        signed = N.ControlNet((axis,), [Vec(1.0), Vec(2.0)], [-0.7, 0.3])
+        @test isfinite(only(N.insert_knot(signed, -0.3; direction=1).points[2]))
+
         # Knot insertion should add basis functions without changing the curve.
         # The weighted control points are checked through the rational weights.
         refined_curve = Tesserae.NURBS.insert_knot(curve_control, 0.25; direction=1)
@@ -199,7 +291,11 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test nurbs_test_knot_vectors(direction_refined_curve) == nurbs_test_knot_vectors(vector_refined_curve)
         tuple_refined_curve = Tesserae.NURBS.refine(curve_control, (1,))
         @test nurbs_test_knot_vectors(tuple_refined_curve) == nurbs_test_knot_vectors(vector_refined_curve)
+        @test Tesserae.NURBS.refine(curve_control, 0; direction=1) === curve_control
         @test_throws ArgumentError Tesserae.NURBS.refine(curve_control, -1; direction=1)
+        invalid_axis = N.BSplineAxis(1, [0.0, 0.0, 1.0, 1.0, NaN])
+        invalid_curve = N.ControlNet((invalid_axis,), [Vec(0.0), Vec(1.0), Vec(2.0)])
+        @test_throws ArgumentError N.refine(invalid_curve, 1; direction=1)
 
         # Surface knot insertion is checked in the second parametric direction
         # so the directional array conversion path is exercised.
@@ -232,6 +328,35 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         tuple_uniform_surface = Tesserae.NURBS.refine(surface_control, (1, 0))
         @test nurbs_test_knot_vectors(tuple_uniform_surface)[1] == [0.0,0.0,0.0,0.25,0.5,0.75,1.0,1.0,1.0]
         @test nurbs_test_knot_vectors(tuple_uniform_surface)[2] == surface_knots[2]
+    end
+
+    @testset "Exact rational refinement and degree elevation" begin
+        N = Tesserae.NURBS
+        R = Rational{BigInt}
+        u = N.open_bspline_axis(R, 1, 1)
+        v = N.BSplineAxis(2, R[0,0,0,1//4,1//2,1//2,1,1,1])
+        points = [Vec(R(i + j*j), R(i*i - j)) for i in 1:2, j in 1:6]
+        weights = [1 + R(i + 2j)/13 for i in 1:2, j in 1:6]
+        surface = N.ControlNet((u, v), points, weights)
+
+        knots = R[1//8,1//4,3//4]
+        target = N.insert_knot(v, knots)
+        refined = N.refineto(surface, target; direction=2)
+        inserted = N.insert_knot(surface, knots; direction=2)
+        @test refined.points == inserted.points
+        @test refined.weights == inserted.weights
+        @test refined.axes == (u, target)
+        @test_throws ArgumentError N.refineto(surface, N.open_bspline_axis(R, 2, 1); direction=2)
+        uniform = N.refine(surface, 1; direction=2)
+        @test uniform.axes[2] == N.refine(v, 1)
+        elevated = N.elevate(surface, 5; direction=2)
+        for (a, b) in ((0,0), (2//5,1//8), (3//4,1//4), (1,1//2), (1//5,3//4), (4//5,1))
+            ξ = Vec(R(a), R(b))
+            expected = N.evaluate(surface, ξ)
+            @test N.evaluate(refined, ξ) == expected
+            @test N.evaluate(uniform, ξ) == expected
+            @test N.evaluate(elevated, ξ) == expected
+        end
     end
 
     @testset "Elevation and split" begin
@@ -279,6 +404,9 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         )
         @test_throws ArgumentError Tesserae.NURBS.elevate(discontinuous_curve, nurbs_test_cubic; direction=1)
 
+        invalid_curve = nurbs_test_control_net((0,), ([0.0, NaN],), [Vec(1.0)])
+        @test_throws ArgumentError Tesserae.NURBS.elevate(invalid_curve, nurbs_test_quadratic; direction=1)
+
         # Splitting should return two exact pieces that meet at the cut point.
         left_curve, right_curve = Tesserae.NURBS.split(curve_control, 1, 0.5)
         @test nurbs_test_knot_vectors(left_curve) == ([0.0,0.0,0.0,0.5,0.5,0.5],)
@@ -323,6 +451,7 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test swept_curve.weights[:,1] == curve_weights
         @test swept_curve.weights[:,end] == curve_weights
         @test_throws ArgumentError Tesserae.NURBS.sweep(curve_control, Vec(0.0,2.0); nspans=0)
+        @test_throws ArgumentError("degree must be positive") Tesserae.NURBS.sweep(curve_control, Vec(0.0,2.0); degree=0)
 
         weighted_boundary = Tesserae.NURBS.boundaries(swept_curve, 2, -1)
         @test weighted_boundary.points == curve_controlpoints
@@ -421,5 +550,9 @@ const nurbs_test_cubic = Tesserae.NURBS.cubic
         @test revolved_surface.points[2,2] ≈ Vec(1.0, 1.0, 2.0)
         @test revolved_surface.weights[1,:] ≈ [1.0, √2/2, 1.0, √2/2, 1.0, √2/2, 1.0, √2/2, 1.0]
         @test_throws ArgumentError Tesserae.NURBS.revolve(line_control, Vec(0.0,0.0,0.0), Vec(0.0,0.0,0.0))
+        N = Tesserae.NURBS
+        line32 = N.line(Vec(1.0f0,0.0f0,0.0f0), Vec(1.0f0,0.0f0,2.0f0))
+        revolved32 = N.revolve(line32, Vec(0.0f0,0.0f0,0.0f0), Vec(0.0f0,0.0f0,1.0f0), Float32(2π))
+        @test N.evaluate(revolved32, Vec(0.5f0,0.25f0)) ≈ Vec(0.0f0,1.0f0,1.0f0)
     end
 end

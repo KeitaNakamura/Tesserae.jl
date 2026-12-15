@@ -17,21 +17,9 @@ function loft(sections::AbstractVector{<: ControlNet{dim, pdim, T}}) where {dim,
     # through the stacked sections in the new parametric direction.
     axis = open_bspline_axis(T, linear, length(sections) - 1)
     axes = (reference.axes..., axis)
-    points, weights = loft_points_weights(sections)
-
+    points = stack(section -> section.points, sections)
+    weights = stack(section -> section.weights, sections)
     ControlNet(axes, points, weights)
-end
-
-function loft_points_weights(sections::AbstractVector{<: ControlNet{dim, pdim, T}}) where {dim, pdim, T}
-    reference = first(sections)
-    dims = (size(reference.points)..., length(sections))
-    points = Array{Vec{dim, T}}(undef, dims)
-    weights = Array{T}(undef, dims)
-    for k in eachindex(sections), I in CartesianIndices(reference.points)
-        points[I, k] = sections[k].points[I]
-        weights[I, k] = sections[k].weights[I]
-    end
-    points, weights
 end
 
 """
@@ -41,14 +29,14 @@ Sweep a control net by translating it along a straight vector.
 """
 function sweep(net::ControlNet{dim, pdim, T}, direction::Vec{dim}; degree::Int=linear, nspans::Int=1) where {dim, pdim, T}
     pdim < 3 || throw(ArgumentError("sweep supports curves and surfaces"))
-    degree < 1 && throw(ArgumentError("degree must be positive"))
 
     # A vector sweep adds one parametric direction. The new control points are
     # placed at the Greville stations of that added direction.
     axis = open_bspline_axis(T, degree, nspans)
     stations = greville_abscissae(axis)
     offsets = stations .* Ref(direction)
-    points, weights = sweep_points_weights(net, offsets, ones(T, length(stations)))
+    points = Vec{dim,T}[point + offset for point in net.points, offset in offsets]
+    weights = stack(Iterators.repeated(net.weights, length(offsets)))
 
     ControlNet((net.axes..., axis), points, weights)
 end
@@ -58,25 +46,15 @@ end
 
 Sweep a section along a trajectory curve by tensor-product translation.
 """
-function sweep(section::ControlNet{dim, pdim}, trajectory::ControlNet{dim, 1}) where {dim, pdim}
+function sweep(section::ControlNet{dim, pdim, T}, trajectory::ControlNet{dim, 1}) where {dim, pdim, T}
     pdim < 3 || throw(ArgumentError("sweep supports curves and surfaces"))
 
     # This is the exact tensor-product sum A(u) + C(v). It does not rotate the
     # section frame, so no tangent-frame approximation is introduced here.
-    points, weights = sweep_points_weights(section, trajectory.points, trajectory.weights)
+    points = Vec{dim,T}[point + offset for point in section.points, offset in trajectory.points]
+    weights = T[weight * trajectory_weight for weight in section.weights, trajectory_weight in trajectory.weights]
 
     ControlNet((section.axes..., trajectory.axes...), points, weights)
-end
-
-function sweep_points_weights(section::ControlNet{dim, pdim, T}, offsets::AbstractVector{<: Vec{dim}}, offset_weights::AbstractVector) where {dim, pdim, T}
-    dims = (size(section.points)..., length(offsets))
-    points = Array{Vec{dim, T}}(undef, dims)
-    weights = Array{T}(undef, dims)
-    for k in eachindex(offsets), I in CartesianIndices(section.points)
-        points[I, k] = section.points[I] + offsets[k]
-        weights[I, k] = section.weights[I] * offset_weights[k]
-    end
-    points, weights
 end
 
 """
@@ -89,7 +67,6 @@ function revolve(section::ControlNet{3, pdim, T}, axis_point::Vec{3}, axis_direc
     pdim < 3 || throw(ArgumentError("revolve supports curves and surfaces"))
 
     iszero(axis_direction) && throw(ArgumentError("axis_direction must be nonzero"))
-    0 < abs(angle)/2 ≤ π || throw(ArgumentError("revolve angle must be in (0, 2π]"))
     axis = normalize(axis_direction)
     arc = arcunit(angle)
     points, weights = revolve_points_weights(section, axis_point, axis, arc)
