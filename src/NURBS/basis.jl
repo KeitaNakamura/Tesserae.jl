@@ -138,6 +138,9 @@ function knot_multiplicities(knot_vector::Vector{T}) where {T}
     multiplicities
 end
 
+# Use the same numerical equality as the knot multiplicities.
+knot_isless(a, b) = a != b && isless(a, b)
+
 """
     knot_span(axis::BSplineAxis, ξ::Real) -> Int
 
@@ -145,11 +148,18 @@ Return the knot span containing the parametric coordinate `ξ`.
 """
 function knot_span(axis::BSplineAxis{T}, ξ::Real) where {T}
     p = axis.degree
+    knots = axis.knot_vector
     u = T(ξ)
-    lower = axis.knot_vector[p+1]
-    upper = axis.knot_vector[end-p]
+    lower = knots[p+1]
+    upper = knots[end-p]
     lower ≤ u ≤ upper || throw(ArgumentError("knot coordinate must be inside the parametric domain"))
-    clamp(searchsortedlast(axis.knot_vector, u), p+1, nbasis(axis))
+    # At the upper end, evaluate in the span to the left of the repeated knot.
+    span = if u == upper
+        searchsortedfirst(knots, u; lt=knot_isless) - 1
+    else
+        searchsortedlast(knots, u; lt=knot_isless)
+    end
+    clamp(span, p+1, nbasis(axis))
 end
 
 """
@@ -175,25 +185,4 @@ function active_basis(axis::BSplineAxis{T}, ξ::Real) where {T}
     bspline_span_values!(values, left, right, axis.knot_vector, span, p, u)
 
     indices, values
-end
-
-"""
-    basis_matrix(axis::BSplineAxis, points::AbstractVector) -> Matrix
-
-Evaluate all B-spline basis functions defined by `axis` at each parametric
-coordinate in `points`.
-
-The returned matrix has one row per point and one column per basis function.
-Entry `(i, j)` is the value of the `j`-th basis function at `points[i]`.
-"""
-function basis_matrix(axis::BSplineAxis{T}, points::AbstractVector) where {T}
-    values = zeros(T, length(points), nbasis(axis))
-    for (row, ξ) in pairs(points)
-        # Only p + 1 basis functions are nonzero at a point.
-        indices, local_values = active_basis(axis, ξ)
-        for (id, value) in zip(indices, local_values)
-            values[row, id] = value
-        end
-    end
-    values
 end
