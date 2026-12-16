@@ -47,19 +47,20 @@ function main()
     cells = generate_grid(Cell(), CellProp, mesh; halo=1)
     faces = [generate_grid(Face(d), FaceProp, mesh; halo=2) for d in 1:2]
     vertices = generate_grid(Vertex(), @NamedTuple{x::Vec{2, Float64}, τ::Float64, flux::Float64}, mesh)
-    C = Region(cells)
+    C = physical(Region(cells))
     V = Region(vertices)
 
     # Multiply the horizontal and vertical lengths covered by water, in units of h.
     filled_fraction(extent, x) = clamp((extent-x)/h + 0.5, 0, 1)
     water_fraction(x) = filled_fraction(water_width, x[1]) * filled_fraction(water_height, x[2])
     @stencil cells.α[C] = water_fraction(cells.x[C])
+    @stencil cells.wet[C] = cells.α[C] &gt; 0.5
 
     # Assemble the negative Laplacian once. L and R are the cell centers half a step from each face.
     ex, ey = e = unitoffsets(C)
     A = create_sparse_matrix(C, (0ex, -ex, ex, -ey, ey); ndofs=1)
     for (d, face) in enumerate(faces)
-        I = interior(Region(face))
+        I = physical_interior(Region(face))
         L, R = I-e[d]/2, I+e[d]/2
         @stencil_assemble begin
             A[L,L] += 1
@@ -85,13 +86,13 @@ function main()
 
     while time &lt; t_stop
         # Time step from advection, gravity and explicit viscosity.
-        rate = sum(maximum(abs, view(face.v, Region(face)))/h for face in faces)
+        rate = sum(maximum(abs, view(face.v, physical(Region(face))))/h for face in faces)
         dt = min(maximum_step, viscous_step, 2cfl/(rate+sqrt(rate^2+4acceleration*cfl)), t_stop-time)
 
         # Compute advection of each velocity component i in both directions d.
         @stencil cells.div[C] = (vx[C+ex/2]-vx[C-ex/2]+vy[C+ey/2]-vy[C-ey/2])/h
         for (i, face) in enumerate(faces)
-            I, ei = interior(Region(face)), e[i]
+            I, ei = physical_interior(Region(face)), e[i]
             fillzero!(face.δv)
             for d in eachindex(faces)
                 vd, ed = faces[d].v, e[d]
@@ -109,23 +110,20 @@ function main()
         @stencil vertices.τ[V] = μ*((vx[V+ey/2]-vx[V-ey/2])/h+(vy[V+ex/2]-vy[V-ex/2])/h)
 
         # Both sweeps use the starting wet mask for the directional velocity-divergence term.
-        @stencil cells.wet[C] = cells.α[C] &gt; 0.5
         for sweep in 0:1
             d = mod(step+sweep, 2)+1 # Alternate x-first and y-first steps.
             face, ed = faces[d], e[d]
-            F = Region(face)
-            I = interior(F)
-            reflect_halos!(cells.α, cells, mesh)
-            VOF.flux!(face.Fw, I, face.v, cells.α, dt)
-            fillzero!(view(face.Fw, boundaries(F, d)))
+            F = physical(Region(face))
+            reflect_halos!(cells.α, Region(cells), mesh)
+            VOF.flux!(face.Fw, F, face.v, cells.α, dt, h)
             @stencil cells.α[C] += face.Fw[C-ed/2]-face.Fw[C+ed/2]+cells.wet[C]*(face.v[C+ed/2]-face.v[C-ed/2])*(dt/h)
         end
 
         # Update the wet mask, then predict the velocity on faces touching water.
         @stencil cells.wet[C] = cells.α[C] &gt; 0.5
         for (i, face) in enumerate(faces)
-            F = Region(face)
-            I = interior(F)
+            R = Region(face)
+            F, I = physical(R), physical_interior(R)
             ei, et = e[i], e[3-i]
             @stencil cells.τn[C] = 2μ*(face.v[C+ei/2]-face.v[C-ei/2])/h
             fill!(face.layer, -1)
@@ -139,11 +137,11 @@ function main()
         # Extract the wet rows and columns. The remaining cells keep zero pressure.
         @stencil cells.div[C] = (vx[C+ex/2]-vx[C-ex/2]+vy[C+ey/2]-vy[C-ey/2])/h
         free = DofMap(reshape(view(cells.wet, C), 1, size(C)...))
-        rhs = -Array(free(view(cells.div, C)))/dt
+        rhs = free(view(cells.div, C)) ./ (-dt)
         fillzero!(cells.p)
         free(view(cells.p, C)) .= cholesky(Symmetric(extract(A, free))) \ rhs
         for (d, face) in enumerate(faces)
-            I, ed = interior(Region(face)), e[d]
+            I, ed = physical_interior(Region(face)), e[d]
             @stencil face.v[I] -= dt*(cells.p[I+ed/2]-cells.p[I-ed/2])/h
             extend_velocity!(face, mesh, d)
         end
@@ -176,22 +174,23 @@ end
 end
 
 # Mirror values across each wall, reversing the sign of the normal velocity.
-function reflect_halos!(field, grid, mesh, component=0)
+function reflect_halos!(field, R, mesh, component=0)
     for axis in 1:ndims(field), wall in boundaries(mesh, axis)
-        H = halos(grid, wall)
-        R = reflect(H, wall)
+        H = halos(R, wall)
+        I = reflect(H, wall)
         σ = axis == component ? -1 : 1
-        @stencil field[H] = σ*field[R]
+        @stencil field[H] = σ*field[I]
     end
 end
 
 # Start at faces adjacent to wet cells (layer 0). Average the preceding layer
 # into each new layer to supply velocities for advection near the surface.
 function extend_velocity!(face, mesh, d)
-    F = Region(face)
+    R = Region(face)
+    F = physical(R)
     ex, ey = unitoffsets(F)
     center = LazyRows(view(face, F))
-    neighbors = map(R -&gt; view(face, R), (F-ex, F+ex, F-ey, F+ey))
+    neighbors = map(r -&gt; view(face, r), (F-ex, F+ex, F-ey, F+ey))
     @inbounds for k in 1:2
         isvalid = n -&gt; n.layer == k-1
         for (here, adjacent...) in zip(center, neighbors...)
@@ -201,7 +200,7 @@ function extend_velocity!(face, mesh, d)
             here.v = sum(n.v for n in adjacent if isvalid(n)) / nvalid
             here.layer = k
         end
-        fillzero!(view(face.v, boundaries(F, d)))
+        fillzero!(view(face.v, boundaries(F)))
     end
-    reflect_halos!(face.v, face, mesh, d)
-end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../heat/">« Heat problem using FEM</a><a class="docs-footer-nextpage" href="../../manual/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 15 December 2026 05:14">Tuesday 15 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+    reflect_halos!(face.v, R, mesh, d)
+end</code></pre><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p><section class="footnotes is-size-7"><ul><li class="footnote" id="footnote-1"><a class="tag is-link" href="#citeref-1">1</a><a href="https://doi.org/10.1016/j.jcp.2009.12.018">Weymouth and Yue (2010), conservative VOF transport</a>.</li><li class="footnote" id="footnote-2"><a class="tag is-link" href="#citeref-2">2</a><a href="https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf#page=39">Bridson and Müller-Fischer (2007), pressure at air cell centers, §4.1</a>.</li></ul></section></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../heat/">« Heat problem using FEM</a><a class="docs-footer-nextpage" href="../../manual/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 16 December 2026 04:08">Wednesday 16 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
