@@ -12,6 +12,7 @@ abstract type AbstractDofMap end
 
 Create a degree of freedom (DoF) map from a `mask` of size `(ndofs, size(grid)...)`.
 `ndofs` represents the number of DoFs stored at each grid location.
+The mask and field must cover the same grid points, including any halos used in the system.
 A mask whose elements are `Vec{ndofs, Bool}` describes the same layout, so a grid
 field can carry it and be written with [`@foreach`](@ref).
 
@@ -83,6 +84,7 @@ end
 # ---- construction ----
 
 function DofMap(mask::AbstractArray{Bool})
+    mask = no_offset_view(mask)
     I = findall(mask)
     J = map(i -> CartesianIndex(1, Base.tail(Tuple(i))...), I)
     DofMap(mask, I, J)
@@ -117,13 +119,19 @@ dofmap(masks::Tuple{Vararg{AbstractArray{Bool}}}) = BlockDofMap(masks)
 
 # ---- indexing ----
 
+function check_dof_shape(dofmap::DofMap, A)
+    size(A) == Base.tail(size(dofmap.mask)) || throw(DimensionMismatch("field and DoF mask must cover the same grid"))
+end
+
 function (dofmap::DofMap)(A::AbstractArray{<: Vec})
+    check_dof_shape(dofmap, A)
     A′ = scalar_components(A)
     @boundscheck checkbounds(A′, dofmap.indices)
     @inbounds view(A′, dofmap.indices)
 end
 
 function (dofmap::DofMap)(A::AbstractArray{T}) where {T <: Real}
+    check_dof_shape(dofmap, A)
     A′ = scalar_components(A)
     @boundscheck checkbounds(A′, dofmap.indices4scalar)
     @inbounds view(A′, dofmap.indices4scalar)
