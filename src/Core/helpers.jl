@@ -15,11 +15,11 @@ end
 getx(x) = getproperty(x, first(propertynames(x)))
 getx(x::Vec) = x
 
-# A scalar component axis precedes the logical array axes. A one-component
-# tensor has the scalar's size, so reinterpret alone does not add that axis.
-scalar_components(A::AbstractArray{<:Number}) = reshape(A, 1, size(A)...)
+# Use one-based storage positions for both scalar and tensor components, including halos.
+# A one-component tensor has the scalar's size, so reinterpret alone does not add an axis.
+scalar_components(A::AbstractArray{<:Number}) = reshape(no_offset_view(A), 1, size(A)...)
 function scalar_components(A::AbstractArray{T}) where {T <: Tensor}
-    flat = reinterpret(reshape, eltype(T), A)
+    flat = reinterpret(reshape, eltype(T), no_offset_view(A))
     sizeof(T) == sizeof(eltype(T)) ? reshape(flat, 1, size(A)...) : flat
 end
 

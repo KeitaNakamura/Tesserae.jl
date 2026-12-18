@@ -13,6 +13,7 @@ using Reexport
 
 using StaticArrays
 using StructArrays
+using OffsetArrays: no_offset_view
 
 # sampling
 import PoissonDiskSampling: generate as poisson_disk_sampling
@@ -151,5 +152,7 @@ include("adapt.jl")
 include("deprecated.jl")
 
 include("Stencil/Stencil.jl")
+include("PLIC.jl")
+include("VOF.jl")
 
 end # module Tesserae
