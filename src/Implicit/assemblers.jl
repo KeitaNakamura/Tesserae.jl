@@ -101,20 +101,10 @@ end
 # -- construction --
 
 function cartesian_matrix_assembler(A, mesh_size::Dims, sparsity_radius::Int)
-    node_count = prod(mesh_size)
-    node_count > 0 || throw(ArgumentError("mesh must contain at least one node"))
-    row_dofs_per_node, row_remainder = divrem(size(A, 1), node_count)
-    col_dofs_per_node, col_remainder = divrem(size(A, 2), node_count)
-    iszero(row_remainder) && iszero(col_remainder) || throw(DimensionMismatch("matrix dimensions must be multiples of the number of mesh nodes"))
-    row_dofs_per_node > 0 && col_dofs_per_node > 0 || throw(DimensionMismatch("matrix must have at least one row and column DoF per node"))
+    prod(mesh_size) > 0 || throw(ArgumentError("mesh must contain at least one node"))
     sparsity_radius ≥ 0 || throw(ArgumentError("sparsity radius must be nonnegative"))
-    CartesianSparseMatrixAssembler(
-        A,
-        LinearIndices((row_dofs_per_node, mesh_size...)),
-        LinearIndices((col_dofs_per_node, mesh_size...)),
-        row_dofs_per_node,
-        sparsity_radius,
-    )
+    rt, ct = matrix_dof_tables(A, mesh_size, mesh_size)
+    CartesianSparseMatrixAssembler(A, rt, ct, size(rt, 1), sparsity_radius)
 end
 
 function CartesianSparseMatrixAssembler(A::AbstractSparseMatrix, mesh_size::Dims, sparsity_radius::Int)
@@ -260,6 +250,7 @@ end
 # -- matrix views --
 
 function CartesianSparseMatrixAssembler(matrix::SparseMatrixCSCView, row_mesh::CartesianMesh{N}, col_mesh::CartesianMesh{N}, row_basis::Basis, col_basis::Basis) where {N}
+    Base.require_one_based_indexing(matrix)
     parent_assembler = CartesianSparseMatrixAssembler(parent(matrix), row_mesh, col_mesh, row_basis, col_basis)
     row_dof_table, col_dof_table = matrix_dof_tables(matrix, row_mesh, col_mesh)
     assembler = CartesianSparseMatrixAssembler(
@@ -387,10 +378,14 @@ end
     nothing
 end
 
-function matrix_dof_tables(gmat, row_grid, col_grid)
-    row_table = LinearIndices((size(gmat, 1) ÷ length(row_grid), size(row_grid)...))
-    col_table = LinearIndices((size(gmat, 2) ÷ length(col_grid), size(col_grid)...))
-    @assert size(gmat) == (length(row_table), length(col_table))
-    row_table, col_table
+function dof_table(n, dims::Dims)
+    dofs, remainder = divrem(n, prod(dims))
+    iszero(remainder) && dofs > 0 || throw(DimensionMismatch("matrix dimensions do not match the grid DoFs"))
+    LinearIndices((dofs, dims...))
+end
+
+matrix_dof_tables(A, row_grid, col_grid) = matrix_dof_tables(A, size(row_grid), size(col_grid))
+function matrix_dof_tables(A, row_dims::Dims, col_dims::Dims)
+    dof_table(size(A, 1), row_dims), dof_table(size(A, 2), col_dims)
 end
 

@@ -74,7 +74,7 @@ end
 function foreach_slice_expr(collection, selectors)
     ranges = map(enumerate(selectors)) do (d, selector)
         if selector == :(:)
-            :(Base.OneTo(size($collection, $d)))
+            :(axes($collection, $d))
         else
             selector = replace_foreach_slice_bounds(selector, collection, d)
             :(Tesserae.foreach_slice_range($selector))
@@ -85,8 +85,8 @@ end
 
 function replace_foreach_slice_bounds(expr, collection, d)
     MacroTools.postwalk(expr) do ex
-        ex === :begin && return 1
-        ex === :end && return :(size($collection, $d))
+        ex === :begin && return :(firstindex($collection, $d))
+        ex === :end && return :(lastindex($collection, $d))
         ex
     end
 end
@@ -104,24 +104,16 @@ end
 function foreach_check_slice(collection, slice::ForeachSlice)
     ndims(collection) == length(slice.ranges) ||
         throw(ArgumentError("@foreach slice has $(length(slice.ranges)) indices but collection has $(ndims(collection)) dimensions"))
-    for d in eachindex(slice.ranges)
-        foreach_check_slice_range(collection, slice.ranges[d], d)
-    end
-    nothing
+    checkbounds(collection, slice.ranges...)
 end
 
-function foreach_check_slice_range(collection, range, d)
-    isempty(range) && return nothing
-    bounds = Base.OneTo(size(collection, d))
-    checkbounds(Bool, bounds, first(range)) || throw(BoundsError(collection, first(range)))
-    checkbounds(Bool, bounds, last(range)) || throw(BoundsError(collection, last(range)))
-    nothing
-end
+# CPU chunks and GPU threads count from one, even on offset axes.
+@inline foreach_at(r, i) = @inbounds no_offset_view(r)[i]
 
 foreach_slice_ndrange(slice::ForeachSlice) = map(length, slice.ranges)
 
 @inline function foreach_slice_index(slice::ForeachSlice, j::CartesianIndex)
-    @inbounds CartesianIndex(map(getindex, slice.ranges, Tuple(j)))
+    CartesianIndex(map(foreach_at, slice.ranges, Tuple(j)))
 end
 
 @inline function foreach_slice_spindex(spinds, slice::ForeachSlice, j::CartesianIndex)
@@ -233,10 +225,10 @@ end
 
 # Every axis is reselected, not passed through: indexing a `Base.OneTo` gives a
 # `UnitRange`, so passing one through would make the result type depend on `d`.
-@inline foreach_subspace(inds::AbstractUnitRange, ::Int, r::UnitRange{Int}) = inds[r]
+@inline foreach_subspace(inds::AbstractUnitRange, ::Int, r::UnitRange{Int}) = foreach_at(inds, r)
 @inline function foreach_subspace(inds::CartesianIndices{N}, d::Int, r::UnitRange{Int}) where {N}
     sel = ntuple(k -> ifelse(k == d, r, 1:size(inds, k)), Val(N))
-    CartesianIndices(map((ax, s) -> (@inbounds ax[s]), inds.indices, sel))
+    CartesianIndices(map(foreach_at, inds.indices, sel))
 end
 
 # An `SpGrid` walks blocks directly, in the order `ActiveSpIndices` yields them.
@@ -273,13 +265,9 @@ function foreach_blocks_loop(g::G, spinds::SpIndices, blks) where {G}
     end
 end
 
-@kernel function gpukernel_foreach(f, collection)
-    i = @index(Global, Cartesian)
-    @inline f(collection, i)
-end
-
 @kernel function gpukernel_foreach_linear(f, collection)
-    i = @index(Global)
+    j = @index(Global)
+    i = foreach_at(axes(collection, 1), j)
     @inline f(collection, i)
 end
 
@@ -316,8 +304,8 @@ function foreach_loop(f::F, device::GPUDevice, schedule::Val, collection) where 
         kernel = gpukernel_foreach_linear(backend)
         kernel(f, collection; ndrange=length(collection))
     else
-        kernel = gpukernel_foreach(backend)
-        kernel(f, collection; ndrange=size(collection))
+        kernel = gpukernel_foreach_slice(backend)
+        kernel(f, collection, ForeachSlice(axes(collection)); ndrange=size(collection))
     end
 end
 

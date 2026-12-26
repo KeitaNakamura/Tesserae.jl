@@ -40,6 +40,11 @@ function fillzero!(x::Array{T}) where {T}
     x
 end
 
+function fillzero!(x::OffsetArray)
+    fillzero!(parent(x))
+    x
+end
+
 function fillzero!(x::StructArray)
     StructArrays.foreachfield(fillzero!, x)
     x
