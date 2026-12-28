@@ -42,4 +42,4 @@ Implicit formulations use a different update structure; [Utilities for implicit 
 The same transfer and assembly tools can also be used for finite-element and isogeometric calculations; see [Finite element calculations](fem.md) and [Isogeometric analysis calculations](iga.md).
 
 For Cartesian finite-volume calculations, [Staggered grids and stencil equations](stencil.md)
-covers field placement, boundary selections, and field updates.
+covers field placement, boundary selections, and sparse assembly.
