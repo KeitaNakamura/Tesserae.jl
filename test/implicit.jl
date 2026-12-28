@@ -1,3 +1,5 @@
+using OffsetArrays: OffsetArray
+
 struct IntegerWidthBasis{T<:Integer} <: Tesserae.Basis
     width::T
 end
@@ -266,6 +268,11 @@ end
         @test transposed ≈ reference'
         @test all(iszero, parent_sequential[pressure_dofs, :])
         @test all(iszero, parent_sequential[:, velocity_dofs])
+
+        for shifted in (view(parent_sequential, OffsetArray(velocity_dofs, -1), pressure_dofs),
+                        view(parent_sequential, velocity_dofs, OffsetArray(pressure_dofs, -1)))
+            @test_throws ArgumentError Tesserae.matrix_assembler(shifted, mesh, mesh, basis, basis)
+        end
 
         inconsistent_dofs = copy(velocity_dofs)
         inconsistent_dofs[3] = parent_dofs[2,2]

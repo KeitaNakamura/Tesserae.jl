@@ -37,16 +37,16 @@ function Base.getindex(block::SparseMatrixBlockView, i::Int, j::Int)
     @inbounds parent(block)[block.rows[i],block.cols[j]]
 end
 
+@inline function find_row_slot(rows, slots, row)
+    k = searchsortedfirst(rows, row, first(slots), last(slots), Base.Order.Forward)
+    k ∈ slots && rows[k] == row ? k : nothing
+end
+
 @inline function find_storageindex(block::SparseMatrixBlockView, i::Int, j::Int)
     @boundscheck checkbounds(block, i, j)
-
-    matrix = parent(block)
-    rows = rowvals(matrix)
     row = @inbounds block.rows[i]
     slots = @inbounds block.column_slots[j]
-    isempty(slots) && return nothing
-    slot = searchsortedfirst(rows, row, first(slots), last(slots), Base.Order.Forward)
-    slot ∈ slots && rows[slot] == row ? slot : nothing
+    find_row_slot(rowvals(parent(block)), slots, row)
 end
 
 """
@@ -57,7 +57,7 @@ Return the index in `nonzeros(parent(block))` corresponding to the stored entry
 fixed sparse pattern. Structural changes to the parent matrix invalidate
 previously obtained storage indices.
 """
-@inline function storageindex(block::SparseMatrixBlockView, i::Int, j::Int)
+Base.@propagate_inbounds function storageindex(block::SparseMatrixBlockView, i::Int, j::Int)
     slot = find_storageindex(block, i, j)
     isnothing(slot) && throw(ArgumentError("entry ($i, $j) is not stored in the sparse matrix block view"))
     slot

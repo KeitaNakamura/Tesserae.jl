@@ -1,0 +1,64 @@
+"""Sampling placement on a Cartesian grid; set bits denote face-aligned axes."""
+struct Location
+    mask::UInt
+end
+
+"""`Cell()` places a quantity at cell centers."""
+Cell() = Location(zero(UInt))
+
+"""`Face(d)` places a quantity at the centers of faces normal to axis `d`."""
+function Face(d::Int)
+    1 ≤ d ≤ 8sizeof(UInt) || throw(ArgumentError("invalid face axis $d"))
+    Location(one(UInt) << (d - 1))
+end
+
+@inline isnodealigned(location::Location, d::Int) = !iszero(location.mask & (one(UInt) << (d - 1)))
+
+# Named placements use the same per-axis grid-line/center representation.
+"""`Edge(d)` places a quantity on edges parallel to axis `d` in three dimensions."""
+Edge(d::Int) = Location(~Face(d).mask)
+"""`Vertex()` places a quantity at grid vertices in every dimension."""
+Vertex() = Location(typemax(UInt))
+
+function canonical(location::Location, N::Int)
+    1 ≤ N ≤ 8sizeof(UInt) || throw(ArgumentError("unsupported dimension $N"))
+    active = typemax(UInt) >> (8sizeof(UInt)-N)
+    iszero(location.mask & ~active) && return location
+    location == Vertex() || any(d -> location == Edge(d), 1:N) ||
+        throw(ArgumentError("placement is incompatible with $N dimensions"))
+    Location(location.mask & active)
+end
+
+# Twice the displacement is stored as integers, making all half-cell shifts exact.
+struct GridOffset{N}
+    doubled::NTuple{N, Int}
+end
+
+"""
+    unitoffsets(Val(N))
+
+Return the `N` coordinate directions, each representing one cell width.
+Adding `e/2` to a region moves its sampling placement by half a cell.
+"""
+function unitoffsets(::Val{N}) where {N}
+    ntuple(Val(N)) do d
+        GridOffset(ntuple(j -> j == d ? 2 : 0, Val(N)))
+    end
+end
+
+@inline Base.:+(a::GridOffset{N}, b::GridOffset{N}) where {N} = GridOffset(map(+, a.doubled, b.doubled))
+@inline Base.:-(a::GridOffset{N}, b::GridOffset{N}) where {N} = GridOffset(map(-, a.doubled, b.doubled))
+@inline Base.:-(a::GridOffset) = GridOffset(map(-, a.doubled))
+@inline Base.:*(n::Int, a::GridOffset) = GridOffset(map(x -> n*x, a.doubled))
+@inline Base.:*(a::GridOffset, n::Int) = n*a
+
+function Base.:/(a::GridOffset, n::Int)
+    GridOffset(map(a.doubled) do x
+        q, r = divrem(x, n)
+        iszero(r) || throw(ArgumentError("displacement must be a multiple of half a cell"))
+        q
+    end)
+end
+
+Base.zero(::Type{GridOffset{N}}) where {N} = GridOffset(ntuple(_ -> 0, Val(N)))
+Base.broadcastable(a::GridOffset) = Ref(a)

@@ -73,7 +73,7 @@ end
 
 function generate_grid(::Type{Array}, ::Type{GridProp}, mesh::AbstractMesh) where {GridProp}
     check_gridproperty(GridProp, eltype(mesh))
-    arrays = map(T->Array{T}(undef, size(mesh)), Base.tail(fieldtypes(GridProp)))
+    arrays = map(T->similar(Array{T}, axes(mesh)), Base.tail(fieldtypes(GridProp)))
     fillzero!(StructArray{GridProp}(tuple(mesh, arrays...)))
 end
 
