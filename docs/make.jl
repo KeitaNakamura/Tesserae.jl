@@ -35,6 +35,9 @@ makedocs(;
             "FEM" => [
                 "tutorials/heat.md"
             ],
+            "FVM" => [
+                "Dam break" => "tutorials/fvm_dam_break.md"
+            ],
         ],
         "Manual" => [
             "Overview" => "manual.md"

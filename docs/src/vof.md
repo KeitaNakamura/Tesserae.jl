@@ -1,7 +1,8 @@
 # Interface geometry and volume-of-fluid kernels
 
 `Tesserae.PLIC` and `Tesserae.VOF` provide local calculations for two- and
-three-dimensional Cartesian cells.
+three-dimensional Cartesian cells. The [free-surface tutorial](tutorials/fvm_dam_break.md)
+uses them to transport water on a MAC grid.
 
 ## Plane and box geometry
 
