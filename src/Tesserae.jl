@@ -13,6 +13,7 @@ using Reexport
 
 using StaticArrays
 using StructArrays
+using OffsetArrays: OffsetArray, no_offset_view
 
 # sampling
 import PoissonDiskSampling: generate as poisson_disk_sampling
